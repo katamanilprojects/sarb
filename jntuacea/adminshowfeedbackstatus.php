@@ -149,12 +149,10 @@ if (!empty($_POST['sub_id']) && !empty($_POST['btn_submit'])) {
                                 <option value="">Select Department</option>
                                 <?php if (!empty($departments['data'])): ?>
                                     <?php foreach ($departments['data'] as $dept): ?>
-                                        <?php if ($dept['dept_fullname'] !== "BTech1"): ?>
-                                            <?php $selected = (!empty($selected_dept_id) && $selected_dept_id == $dept['id']) ? 'selected' : ''; ?>
-                                            <option value="<?= htmlspecialchars($dept['id']); ?>" <?= $selected; ?>>
-                                                <?= htmlspecialchars($dept['dept_fullname']); ?>
-                                            </option>
-                                        <?php endif; ?>
+                                        <?php $selected = (!empty($selected_dept_id) && $selected_dept_id == $dept['id']) ? 'selected' : ''; ?>
+                                        <option value="<?= htmlspecialchars($dept['id']); ?>" <?= $selected; ?>>
+                                            <?= htmlspecialchars($dept['dept_fullname']); ?>
+                                        </option>
                                     <?php endforeach; ?>
                                 <?php endif; ?>
                             </select>

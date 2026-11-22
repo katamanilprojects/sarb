@@ -102,10 +102,10 @@ if ($showEditForm) {
                 <tbody>
                     <?php foreach ($admins['data'] as $admin): ?>
                     <tr>
-                        <td><?= htmlspecialchars($admin['username']); ?></td>
-                        <td><?= htmlspecialchars($admin['name']); ?></td>
-                        <td><?= htmlspecialchars($admin['mobile']); ?></td>
-                        <td><?= htmlspecialchars($admin['email']); ?></td>
+                        <td><?= htmlspecialchars((string)($admin['username'] ?? '')); ?></td>
+                        <td><?= htmlspecialchars((string)($admin['name'] ?? '')); ?></td>
+                        <td><?= htmlspecialchars((string)($admin['mobile'] ?? '')); ?></td>
+                        <td><?= htmlspecialchars((string)($admin['email'] ?? '')); ?></td>
                         <td><?= $admin['status'] == 1 ? 'Active' : 'Inactive'; ?></td>
                         <td>
                             <a href="superadminadmins.php?edit=<?= $admin['id']; ?>" class="btn btn-primary">Edit</a>

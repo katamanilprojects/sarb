@@ -1864,6 +1864,7 @@ class HOD extends User
             SELECT u.name, s.username, a.date, a.hour, a.status, s.status as student_status
             FROM student_sub ss
             JOIN students  s  ON ss.stu_id   = s.id
+            JOIN classes   c  ON c.id        = s.class_id
             JOIN users     u  ON s.username  = u.username
             RIGHT JOIN attendance a
                 ON  ss.stu_id = a.stu_id
@@ -1875,11 +1876,8 @@ class HOD extends User
             WHERE ss.sub_id = ?
               $statusClause
               AND sp.id     IS NULL
-              AND (a.date >= COALESCE(
-                      s.date_of_joining,
-                      (SELECT j.doj FROM temp_joiningdates j WHERE j.htno = s.username),
-                      '1900-01-01'
-                  ))
+              AND a.date >= COALESCE(s.date_of_joining, c.start_date)
+              AND a.date <= COALESCE(s.date_of_ending, c.end_date)
             $dateFilter
             ORDER BY s.username
         ")) {

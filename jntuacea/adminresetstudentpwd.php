@@ -97,19 +97,19 @@ $_SESSION['secretcode'] = bin2hex(random_bytes(32));
                             <table class="table table-sm">
                                 <tr>
                                     <td><strong>Roll Number:</strong></td>
-                                    <td><?php echo htmlspecialchars($student_details['username']); ?></td>
+                                    <td><?php echo htmlspecialchars((string)($student_details['username'] ?? '')); ?></td>
                                 </tr>
                                 <tr>
                                     <td><strong>Name:</strong></td>
-                                    <td><?php echo htmlspecialchars($student_details['name']); ?></td>
+                                    <td><?php echo htmlspecialchars((string)($student_details['name'] ?? '')); ?></td>
                                 </tr>
                                 <tr>
                                     <td><strong>Email:</strong></td>
-                                    <td><?php echo htmlspecialchars($student_details['email']); ?></td>
+                                    <td><?php echo htmlspecialchars((string)($student_details['email'] ?? '')); ?></td>
                                 </tr>
                                 <tr>
                                     <td><strong>Mobile:</strong></td>
-                                    <td><?php echo htmlspecialchars($student_details['mobile']); ?></td>
+                                    <td><?php echo htmlspecialchars((string)($student_details['mobile'] ?? '')); ?></td>
                                 </tr>
                                 <tr>
                                     <td><strong>Status:</strong></td>

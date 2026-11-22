@@ -72,7 +72,8 @@ foreach ($subjects as $subject) {
         $studentsWithMarksForThisSubject = $currentSubjectStudentList;
 
         if ($prg_res['prg_code'] == "A") { // UG
-            if ($prg_res["sub_type"] == "lab" || $prg_res["sub_type"] == "dti") {
+            $isSecReport = in_array(strtolower(trim($prg_res['sub_type'] ?? '')), ['skill', 'skill enhancement', 'skill oriented course'], true);
+            if ($prg_res["sub_type"] == "lab" || $prg_res["sub_type"] == "dti" || $isSecReport) {
                 for ($assessmentNumber = 1; $assessmentNumber <= 1; $assessmentNumber++) {
                     foreach ($studentsWithMarksForThisSubject as &$student_data) {
                         $marks = $facultyObj->getStUGLabInternalAssessmentMarks($student_data['id'], $selected_sub_id, $assessmentNumber);
@@ -124,7 +125,21 @@ foreach ($subjects as $subject) {
     if ($includeInternalMarks && !empty($studentsWithMarksForThisSubject)) {
         if (!empty($prg_res['prg_code'])) {
             if ($prg_res['prg_code'] == "A") { // UG
-                if ($prg_res["sub_type"] == "lab" || $prg_res["sub_type"] == "dti") {
+                if ($isSecReport) {
+                    echo '<table border="1" cellpadding="5" cellspacing="0" style="font-size: 12px; border-collapse:collapse; width: 100%;" class="table table-bordered">';
+                    echo '<thead><tr><th style="text-align:center;">S.No</th><th style="text-align:center;">Adm.No</th><th style="text-align:center;">Continuous Internal Assessment (Max 30)</th></tr></thead><tbody>';
+                    $sno = 1;
+                    foreach ($studentsWithMarksForThisSubject as $student) {
+                        echo '<tr><td style="text-align:center;">' . $sno++ . '</td><td style="text-align:center;">' . $student['username'] . '</td>';
+                        $assessment1Total = ($student['marks'][1]['day_to_day_marks'] ?? 0) + ($student['marks'][1]['internal_test_marks'] ?? 0);
+                        $finalCia = rtrim(rtrim(number_format($assessment1Total, 1), '0'), '.');
+                        echo '<td style="text-align:center;">' . ($finalCia === '' ? '-' : $finalCia) . '</td>';
+                        if (!isset($all_students_final_cia[$student['id']])) $all_students_final_cia[$student['id']] = [];
+                        $all_students_final_cia[$student['id']][$selected_sub_id] = round($assessment1Total);
+                        echo '</tr>';
+                    }
+                    echo '</tbody></table>';
+                } elseif ($prg_res["sub_type"] == "lab" || $prg_res["sub_type"] == "dti") {
                     if ($prg_res["sub_type"] == "dti") {
                         $col1 = "Activity";
                     } else {
@@ -273,10 +288,10 @@ foreach ($subjects as $subject) {
                 }
             }
         } else {
-            echo "<p>No internal marks data to display for {$current_subject_name_code}. Program code or type might be missing or not handled.</p>";
+            echo "<p>No internal marks data to display for " . htmlspecialchars($current_subject_name_code, ENT_QUOTES, 'UTF-8') . ". Program code or type might be missing or not handled.</p>";
         }
     } else {
-        echo "<p>No student data or marks to display for {$current_subject_name_code}.</p>";
+        echo "<p>No student data or marks to display for " . htmlspecialchars($current_subject_name_code, ENT_QUOTES, 'UTF-8') . ".</p>";
     }
 
     $html_table_for_subject = ob_get_clean();
@@ -404,8 +419,13 @@ foreach ($subjects_export_data as $index => $subjectItem) {
     $sheet = new Worksheet($spreadsheet, $finalSheetTitle);
     $spreadsheet->addSheet($sheet, $index + 1);
 
+    $safeHtmlTable = preg_replace('/&(?!(?:[a-zA-Z]+|#\d+|#x[0-9a-fA-F]+);)/', '&amp;', $htmlTable);
+
     $reader = new \PhpOffice\PhpSpreadsheet\Reader\Html();
-    $tempSpreadsheet = $reader->loadFromString("<html><body>" . $htmlTable . "</body></html>");
+    $prevLibxmlErrors = libxml_use_internal_errors(true);
+    $tempSpreadsheet = $reader->loadFromString("<html><body>" . $safeHtmlTable . "</body></html>");
+    libxml_clear_errors();
+    libxml_use_internal_errors($prevLibxmlErrors);
     $tempSheet = $tempSpreadsheet->getActiveSheet();
 
     $highestRowTemp = $tempSheet->getHighestRow();
@@ -508,6 +528,11 @@ $writer = new Xlsx($spreadsheet);
 ob_start();
 $writer->save("php://output");
 $excelData = ob_get_clean();
+
+// Clear any accidental output or warnings from any preceding buffer before sending Excel binary
+while (ob_get_level() > 0) {
+    ob_end_clean();
+}
 
 // Now send all headers
 header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');

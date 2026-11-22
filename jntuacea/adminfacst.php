@@ -73,7 +73,7 @@ $_SESSION['secretcode'] = bin2hex(random_bytes(32));
                         <?php foreach ($departments['data'] as $dept): 
                             $deptShort = $dept['dept_shortname'];
                             $deptFull = $dept['dept_fullname'];
-                            $hasFaculty = ($deptShort !== "BTech1");
+                            $hasFaculty = true;
                             $hasClasses = !in_array($deptShort, ["humanities", "physics", "chemistry", "maths", "PE"], true);
                         ?>
                             <tr>

@@ -214,8 +214,8 @@ class Faculty extends User
 				}
 			}
 			$stmt->close();
-			// Fetch all mapped students for the subject
-			$allMappedStudents = $this->getAllMappedStudents($sub_id);
+			// Fetch all mapped students for the subject on the given date
+			$allMappedStudents = $this->getAllMappedStudents($sub_id, $date);
 
 			// Add attendance records
 			$stmt = $this->conn->prepare("INSERT INTO `attendance` (`stu_id`, `sub_id`, `date`, `hour`, `status`) VALUES (?, ?, ?, ?, ?)");
@@ -257,26 +257,34 @@ class Faculty extends User
 	}
 
 	// Function to get mapped students by subject ID
-	public function getMappedStudents($sub_id)
+	public function getMappedStudents($sub_id, $date = null)
 	{
 		$students = [];
 		$myname = $this->classname . " - getMappedStudents - ";
 
 		try {
-			$stmt = $this->conn->prepare("SELECT s.id, u.name, s.username, s.date_of_joining FROM student_sub ss JOIN students s ON ss.stu_id = s.id JOIN users u ON s.username = u.username WHERE ss.sub_id = ? AND s.status = 1 ORDER BY s.username");
-			if (!$stmt) {
-				throw new Exception("Failed to prepare mapped students query: " . $this->conn->error);
+			if ($date !== null) {
+				$stmt = $this->conn->prepare("SELECT s.id, u.name, s.username, s.date_of_joining, s.date_of_ending FROM student_sub ss JOIN students s ON ss.stu_id = s.id JOIN classes c ON c.id = s.class_id JOIN users u ON s.username = u.username WHERE ss.sub_id = ? AND (s.status = 1 OR (s.date_of_ending IS NOT NULL AND s.date_of_ending >= ?)) ORDER BY s.username");
+				if (!$stmt) {
+					throw new Exception("Failed to prepare mapped students query: " . $this->conn->error);
+				}
+				$stmt->bind_param("is", $sub_id, $date);
+			} else {
+				$stmt = $this->conn->prepare("SELECT s.id, u.name, s.username, s.date_of_joining, s.date_of_ending FROM student_sub ss JOIN students s ON ss.stu_id = s.id JOIN classes c ON c.id = s.class_id JOIN users u ON s.username = u.username WHERE ss.sub_id = ? AND (s.status = 1 OR (s.date_of_ending IS NOT NULL AND s.date_of_ending >= CURDATE())) ORDER BY s.username");
+				if (!$stmt) {
+					throw new Exception("Failed to prepare mapped students query: " . $this->conn->error);
+				}
+				$stmt->bind_param("i", $sub_id);
 			}
-
-			$stmt->bind_param("i", $sub_id);
 			if ($stmt->execute()) {
-				$stmt->bind_result($id, $name, $username, $date_of_joining);
+				$stmt->bind_result($id, $name, $username, $date_of_joining, $date_of_ending);
 				while ($stmt->fetch()) {
 					$students[] = [
 						'id' => $id,
 						'name' => $name,
 						'username' => $username,
-						'date_of_joining' => $date_of_joining
+						'date_of_joining' => $date_of_joining,
+						'date_of_ending' => $date_of_ending
 					];
 				}
 			} else {
@@ -296,20 +304,21 @@ class Faculty extends User
 		$myname = $this->classname . " - getStudentsWithAttendanceByHour - ";
 
 		try {
-			$stmt = $this->conn->prepare("SELECT s.id, u.name, s.username, s.date_of_joining, a.status FROM student_sub ss JOIN students s ON ss.stu_id = s.id JOIN users u ON s.username = u.username LEFT JOIN attendance a ON a.stu_id = s.id AND a.sub_id = ss.sub_id AND a.date = ? AND a.hour = ? WHERE ss.sub_id = ? AND s.status = 1 ORDER BY s.username");
+			$stmt = $this->conn->prepare("SELECT s.id, u.name, s.username, s.date_of_joining, s.date_of_ending, a.status FROM student_sub ss JOIN students s ON ss.stu_id = s.id JOIN classes c ON c.id = s.class_id JOIN users u ON s.username = u.username LEFT JOIN attendance a ON a.stu_id = s.id AND a.sub_id = ss.sub_id AND a.date = ? AND a.hour = ? WHERE ss.sub_id = ? AND (s.status = 1 OR (s.date_of_ending IS NOT NULL AND s.date_of_ending >= ?)) ORDER BY s.username");
 			if (!$stmt) {
 				throw new Exception("Failed to prepare students attendance query: " . $this->conn->error);
 			}
 
-			$stmt->bind_param("sii", $date, $hour, $sub_id);
+			$stmt->bind_param("siis", $date, $hour, $sub_id, $date);
 			if ($stmt->execute()) {
-				$stmt->bind_result($id, $name, $username, $date_of_joining, $status);
+				$stmt->bind_result($id, $name, $username, $date_of_joining, $date_of_ending, $status);
 				while ($stmt->fetch()) {
 					$res['data'][] = [
 						'id' => $id,
 						'name' => $name,
 						'username' => $username,
 						'date_of_joining' => $date_of_joining,
+						'date_of_ending' => $date_of_ending,
 						'status' => $status
 					];
 				}
@@ -371,19 +380,26 @@ class Faculty extends User
 		}
 	}
 
-	// Function to get all mapped students by subject ID
-	public function getAllMappedStudents($sub_id)
+	// Function to get all mapped students by subject ID (optionally bounded by attendance date)
+	public function getAllMappedStudents($sub_id, $date = null)
 	{
 		$students = [];
 		$myname = $this->classname . " - getAllMappedStudents - ";
 
 		try {
-			$stmt = $this->conn->prepare("SELECT stu_id FROM student_sub RIGHT JOIN students s ON student_sub.stu_id = s.id WHERE sub_id = ? AND s.status = 1 ORDER BY s.username");
-			if (!$stmt) {
-				throw new Exception("Failed to prepare all mapped students query: " . $this->conn->error);
+			if ($date !== null) {
+				$stmt = $this->conn->prepare("SELECT ss.stu_id FROM student_sub ss JOIN students s ON ss.stu_id = s.id JOIN classes c ON c.id = s.class_id WHERE ss.sub_id = ? AND (s.status = 1 OR (s.date_of_ending IS NOT NULL AND s.date_of_ending >= ?)) AND COALESCE(s.date_of_joining, c.start_date) <= ? AND COALESCE(s.date_of_ending, c.end_date) >= ? ORDER BY s.username");
+				if (!$stmt) {
+					throw new Exception("Failed to prepare all mapped students query: " . $this->conn->error);
+				}
+				$stmt->bind_param("isss", $sub_id, $date, $date, $date);
+			} else {
+				$stmt = $this->conn->prepare("SELECT ss.stu_id FROM student_sub ss JOIN students s ON ss.stu_id = s.id WHERE ss.sub_id = ? AND s.status = 1 ORDER BY s.username");
+				if (!$stmt) {
+					throw new Exception("Failed to prepare all mapped students query: " . $this->conn->error);
+				}
+				$stmt->bind_param("i", $sub_id);
 			}
-
-			$stmt->bind_param("i", $sub_id);
 			if ($stmt->execute()) {
 				$stmt->bind_result($stu_id);
 				while ($stmt->fetch()) {
@@ -417,7 +433,7 @@ class Faculty extends User
 			}
 
 			$statusClause = $includeInactive ? "" : "AND s.status = 1";
-			if ($stmt = $this->conn->prepare("SELECT u.name, s.username, COUNT(CASE WHEN a.status = 'P' THEN 1 END) / COUNT(*) * 100 AS percentage, s.status as student_status FROM student_sub ss JOIN students s ON ss.stu_id = s.id JOIN users u ON s.username = u.username RIGHT JOIN attendance a ON ss.stu_id = a.stu_id AND a.sub_id = ? WHERE ss.sub_id = ? " . $statusClause . " AND (a.date >= COALESCE(s.date_of_joining, (SELECT j.doj FROM temp_joiningdates j WHERE j.htno = s.username), '1900-01-01')) " . $dateFilter . " GROUP BY s.id order by s.username")) {
+			if ($stmt = $this->conn->prepare("SELECT u.name, s.username, COUNT(CASE WHEN a.status = 'P' THEN 1 END) / COUNT(*) * 100 AS percentage, s.status as student_status FROM student_sub ss JOIN students s ON ss.stu_id = s.id JOIN classes c ON c.id = s.class_id JOIN users u ON s.username = u.username RIGHT JOIN attendance a ON ss.stu_id = a.stu_id AND a.sub_id = ? WHERE ss.sub_id = ? " . $statusClause . " AND a.date >= COALESCE(s.date_of_joining, c.start_date) AND a.date <= COALESCE(s.date_of_ending, c.end_date) " . $dateFilter . " GROUP BY s.id order by s.username")) {
 				if ($start_date !== null) { $stmt->bind_param("iiss", $sub_id, $sub_id, $start_date, $end_date); }
                 else { $stmt->bind_param("ii", $sub_id, $sub_id); }
 				if ($stmt->execute()) {
@@ -479,7 +495,7 @@ class Faculty extends User
 
 			// Fetch attendance data for each student and date-hour combination
 			$statusClause = $includeInactive ? "" : "AND s.status = 1";
-			if ($stmt = $this->conn->prepare("SELECT u.name, s.username, a.date, a.hour, a.status, s.status as student_status FROM student_sub ss JOIN students s ON ss.stu_id = s.id JOIN users u ON s.username = u.username RIGHT JOIN attendance a ON ss.stu_id = a.stu_id AND a.sub_id = ? WHERE ss.sub_id = ? " . $statusClause . " AND (a.date >= COALESCE(s.date_of_joining, (SELECT j.doj FROM temp_joiningdates j WHERE j.htno = s.username), '1900-01-01')) " . $dateFilter . " order by s.username")) {
+			if ($stmt = $this->conn->prepare("SELECT u.name, s.username, a.date, a.hour, a.status, s.status as student_status FROM student_sub ss JOIN students s ON ss.stu_id = s.id JOIN classes c ON c.id = s.class_id JOIN users u ON s.username = u.username RIGHT JOIN attendance a ON ss.stu_id = a.stu_id AND a.sub_id = ? WHERE ss.sub_id = ? " . $statusClause . " AND a.date >= COALESCE(s.date_of_joining, c.start_date) AND a.date <= COALESCE(s.date_of_ending, c.end_date) " . $dateFilter . " order by s.username")) {
 				if ($start_date !== null) { $stmt->bind_param("iiss", $sub_id, $sub_id, $start_date, $end_date); }
                 else { $stmt->bind_param("ii", $sub_id, $sub_id); }
 				if ($stmt->execute()) {
@@ -1274,35 +1290,6 @@ class Faculty extends User
 			$this->logs->errLog($myname . "Exception: " . $e->getMessage());
 		}
 		return $res;
-	}
-
-	// Function to get mapped students by subject ID
-	public function getTempStHTNoByDoJ($doj)
-	{
-		$students = [];
-		$myname = $this->classname . " - getTempStHTNoByDoJ - ";
-
-		try {
-			$stmt = $this->conn->prepare("SELECT `htno` FROM `temp_joiningdates` WHERE doj<=?");
-			if (!$stmt) {
-				throw new Exception("Failed to prepare mapped students query: " . $this->conn->error);
-			}
-
-			$stmt->bind_param("s", $doj);
-			if ($stmt->execute()) {
-				$stmt->bind_result($htno);
-				while ($stmt->fetch()) {
-					array_push($students, $htno);
-				}
-			} else {
-				$this->logs->errLog($myname . "Statement not executed: " . $this->conn->error);
-			}
-			$stmt->close();
-		} catch (Exception $e) {
-			$this->logs->errLog($myname . "Error fetching mapped students for subject ID $doj: " . $e->getMessage());
-		}
-
-		return $students;
 	}
 
 	// Function to add a Subject Questionnaire Question

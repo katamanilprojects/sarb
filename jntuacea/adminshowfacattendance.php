@@ -93,10 +93,8 @@ $_SESSION['secretcode'] = bin2hex(random_bytes(32));
                             <select name="dept_id" id="dept_id" class="form-select" required>
                                 <option value="">Select Department</option>
                                 <?php foreach ($departments['data'] as $dept) {
-                                    if($dept['dept_fullname']!="BTech1"){
-                                        $selected = (!empty($selected_dept_id) && $selected_dept_id == $dept['id']) ? 'selected' : '';
-                                        echo "<option value='{$dept['id']}' $selected>{$dept['dept_fullname']}</option>";
-                                    }
+                                    $selected = (!empty($selected_dept_id) && $selected_dept_id == $dept['id']) ? 'selected' : '';
+                                    echo "<option value='{$dept['id']}' $selected>{$dept['dept_fullname']}</option>";
                                 }
                                 ?>
                             </select>

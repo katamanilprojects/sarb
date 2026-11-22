@@ -190,7 +190,7 @@ The following master matrix cross-references all **92 database tables** against 
 | 3 | `academic_settings` | **R / W** | **R** | **R** | **R** | **R** | - | Autonomous regulation policy engine (CIA splits, OBE targets) |
 | 4 | `academic_settings_audit` | **R / W** | **R** | - | - | - | - | Audit trail of changes made to academic settings |
 | 5 | `academic_years` | **R / W** | **R** | **R** | **R** | **R** | - | Academic terms repository (`2024-2025`, `2025-2026`) |
-| 6 | `activity_logs` | **R / W** | **R / W** | **R / W** | **R / W** | **R / W** | **W** | Legacy administrative transaction audit log |
+| 6 | `activity_logs` | - | - | - | - | - | - | *(Deprecated & Dropped)* Legacy administrative audit log |
 | 7 | `ai_job_consents` | **R** | - | - | **R / W** | **R / W** | - | Per-user opt-in consent state for optional AI assistance tasks |
 | 8 | `ai_jobs` | **R** | - | - | **R / W** | **R / W** | - | Bounded background queue and human review ledger for AI drafts |
 | 9 | `ai_providers` | **R / W** | - | - | **R** | **R** | - | SuperAdmin-configured Ollama / OpenAI-compatible provider endpoints |
@@ -223,7 +223,7 @@ The following master matrix cross-references all **92 database tables** against 
 | 36 | `exam_notifications` | **R / W** | **R / W** | **R / W** | - | **R** | **R** | Examination release notifications (`DRAFT` &rarr; `REVIEWED` &rarr; `PUBLISHED`) |
 | 37 | `exam_results` | **R / W** | **R / W** | **R / W** | - | **R** | **R** | End-semester student grades, marks, fractional grade points, and SGPA |
 | 38 | `external_assessment_marks` | **R / W** | **R / W** | **R / W** | **R / W** | **R / W** | - | Semester End Examination (SEE) external marks, raw/scaled scores & provenance |
-| 39 | `fac_activity_logs` | - | **R** | - | **R / W** | **R / W** | - | Legacy audit log tracking faculty attendance/marks entries |
+| 39 | `fac_activity_logs` | - | - | - | - | - | - | *(Deprecated & Dropped)* Legacy faculty audit log |
 | 40 | `faculties` | **R** | **R / W** | **R** | **R / W** | **R** | **R** | Faculty member profiles and custom department sort order (`sort_order`) |
 | 41 | `faculty_sub` | - | **R / W** | - | **R / W** | **R** | **R** | Workload allotment mapping faculty members to course offerings |
 | 42 | `halls` | **R** | **R** | **R / W** | **R** | - | - | Physical examination halls, room numbers, and statuses |

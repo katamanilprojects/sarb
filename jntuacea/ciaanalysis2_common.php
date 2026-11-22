@@ -727,7 +727,7 @@ function renderAnalysisScripts($selected_sub_id, $selected_assessment_number) {
                         .done(function(response) {
                             if (!response || !response.data || response.data.length === 0) {
                                 $(`#${chartContainerId}`).hide();
-                                const isLab = (response && (response.sub_type === 'lab' || response.sub_type === 'dti'));
+                                const isLab = (response && (response.sub_type === 'lab' || response.sub_type === 'dti' || response.sub_type === 'skill' || response.sub_type === 'skill enhancement' || response.sub_type === 'skill oriented course'));
                                 if (isLab) {
                                     $(`#${widgetId}`).html(`
                                         <div class="alert alert-info text-center my-3 p-3 shadow-sm rounded">
@@ -750,7 +750,7 @@ function renderAnalysisScripts($selected_sub_id, $selected_assessment_number) {
                                 return;
                             }
 
-                            const isLab = (response.sub_type === 'lab' || response.sub_type === 'dti');
+                            const isLab = (response.sub_type === 'lab' || response.sub_type === 'dti' || response.sub_type === 'skill' || response.sub_type === 'skill enhancement' || response.sub_type === 'skill oriented course');
                             // Single assessment mode applies whenever a specific assessment (e.g. CIA 1, CIA 2) is chosen,
                             // or if it's a lab subject, or if only 1 data item exists.
                             const isSingleAssessment = (String(ASSESSMENT_NUMBER).toLowerCase() !== 'all') || isLab || (response.data.length === 1);

@@ -38,12 +38,12 @@ try {
             do { if ($result = $db->store_result()) { $result->free(); } } while ($db->more_results() && $db->next_result());
         }
         $tables = [
-            'students'=>['id','username','class_id','status','date_of_joining'],
+            'students'=>['id','username','class_id','status','date_of_joining','date_of_ending'],
             'classes'=>['id','start_date','end_date','status','reg_id','spec_id'],
             'attendance'=>['stu_id','sub_id','date','hour','status'],
             'subjects'=>['id','class_id','subject_sno','subcode','sub_shortname','sub_fullname','sub_type'],
             'student_sub'=>['stu_id','sub_id'], 'student_permissions'=>['stu_id','class_id','date','hour'],
-            'diary'=>['sub_id','date','hour'], 'temp_joiningdates'=>['htno','doj'],
+            'diary'=>['sub_id','date','hour'],
             'users'=>['id','username','name'], 'regulations'=>['id','regulation'],
             'specialization'=>['id','dept_id','prog_id','spec_fullname'],
             'departments'=>['id','dept_fullname'], 'programs'=>['id','prog_fullname'],

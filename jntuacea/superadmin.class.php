@@ -333,6 +333,14 @@ class SuperAdmin extends User
         try {
             if (!empty($data["id"])) {
                 $class_id = (int) $data["id"];
+                $old_end_date = null;
+                $getOld = $this->conn->prepare("SELECT end_date FROM classes WHERE id = ?");
+                $getOld->bind_param("i", $class_id);
+                $getOld->execute();
+                $getOld->bind_result($old_end_date);
+                $getOld->fetch();
+                $getOld->close();
+
                 $stmt = $this->conn->prepare("UPDATE classes SET acad_year=?, classname = ?, yearsem = ?, section = ?, spec_id = ?, start_date = ?, end_date = ?, timing_id = ?, reg_id = ?, batch_id = ?, status = ? WHERE id = ?");
                 $stmt->bind_param("ssssissiiiii", $acad_year, $classname, $yearsem, $section, $spec_id, $start_date, $end_date, $timing_id, $reg_id, $batch_id, $status, $class_id);
             } else {
@@ -342,6 +350,18 @@ class SuperAdmin extends User
 
             if (!$stmt->execute()) {
                 throw new Exception("Failed to execute query for adding/updating class. Error: " . $stmt->error);
+            }
+
+            if (!empty($data["id"]) && !empty($old_end_date) && $old_end_date !== $end_date) {
+                // Update date_of_ending for all active/standard students in this class
+                // Updates active students (status = 1) or those whose end date matched the old class end date,
+                // while preserving individually-withdrawn students whose date_of_ending was set earlier
+                $updSt = $this->conn->prepare("UPDATE students SET date_of_ending = ? WHERE class_id = ? AND (status = 1 OR date_of_ending = ? OR date_of_ending IS NULL)");
+                if ($updSt) {
+                    $updSt->bind_param("sis", $end_date, $class_id, $old_end_date);
+                    $updSt->execute();
+                    $updSt->close();
+                }
             }
 
             if (empty($data["id"])) {
@@ -580,22 +600,39 @@ class SuperAdmin extends User
         $status = $data['status'];
 
         try {
-            $stmt = $this->conn->prepare("SELECT c.id
+            $stmt = $this->conn->prepare("SELECT c.id, c.end_date
                 FROM classes c
                 JOIN specialization s ON c.spec_id = s.id
                 WHERE s.prog_id = ? AND c.acad_year = ? AND c.yearsem = ?");
             $stmt->bind_param("iss", $prog_id, $acad_year, $yearsem);
             $stmt->execute();
             $result = $stmt->get_result();
-            $classIds = $result->fetch_all(MYSQLI_ASSOC);
+            $classData = $result->fetch_all(MYSQLI_ASSOC);
+            $stmt->close();
 
             $stmt = $this->conn->prepare("UPDATE classes
                 SET acad_year = ?, start_date = ?, end_date = ?, timing_id = ?, reg_id = ?, status = ?
                 WHERE id = ?");
-            foreach ($classIds as $class) {
-                $stmt->bind_param("sssiisi", $acad_year_new, $start_date, $end_date, $timing_id, $reg_id, $status, $class['id']);
+
+            $updStudents = $this->conn->prepare("UPDATE students 
+                SET date_of_ending = ? 
+                WHERE class_id = ? AND (status = 1 OR date_of_ending = ? OR date_of_ending IS NULL)");
+
+            foreach ($classData as $class) {
+                $classId = (int)$class['id'];
+                $old_end = $class['end_date'];
+                $stmt->bind_param("sssiisi", $acad_year_new, $start_date, $end_date, $timing_id, $reg_id, $status, $classId);
                 $stmt->execute();
+
+                if (!empty($old_end) && $old_end !== $end_date && $updStudents) {
+                    $updStudents->bind_param("sis", $end_date, $classId, $old_end);
+                    $updStudents->execute();
+                }
             }
+            if ($updStudents) {
+                $updStudents->close();
+            }
+            $stmt->close();
 
             return ['status' => 1, 'message' => 'Classes updated successfully.'];
         } catch (Exception $e) {

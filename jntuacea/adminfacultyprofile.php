@@ -72,21 +72,21 @@ $facultyDetails = $adminObj->getFacultyDetails($faculty_id);
         <div class="card-header">
             <?php
             if (!empty($facultyDetails['data']['name'])) {
-                echo '<h6>Profile of ' . htmlspecialchars($facultyDetails['data']['name']) . "</h6>";
+                echo '<h6>Profile of ' . htmlspecialchars((string)($facultyDetails['data']['name'] ?? '')) . "</h6>";
             }
             ?>
         </div>
 
         <div class="card-body">
-            <p><strong>Name:</strong> <?= htmlspecialchars($facultyDetails['data']['name']) ?></p>
-            <p><strong>Designation:</strong> <?= htmlspecialchars($facultyDetails['data']['designation']) ?></p>
-            <p><strong>Email:</strong> <?= htmlspecialchars($facultyDetails['data']['email']) ?></p>
-            <p><strong>Mobile:</strong> <?= htmlspecialchars($facultyDetails['data']['mobile']) ?></p>
+            <p><strong>Name:</strong> <?= htmlspecialchars((string)($facultyDetails['data']['name'] ?? '')) ?></p>
+            <p><strong>Designation:</strong> <?= htmlspecialchars((string)($facultyDetails['data']['designation'] ?? '')) ?></p>
+            <p><strong>Email:</strong> <?= htmlspecialchars((string)($facultyDetails['data']['email'] ?? '')) ?></p>
+            <p><strong>Mobile:</strong> <?= htmlspecialchars((string)($facultyDetails['data']['mobile'] ?? '')) ?></p>
             <hr>
-            <p><strong>Username:</strong> <?= htmlspecialchars($facultyDetails['data']['username']) ?></p>
+            <p><strong>Username:</strong> <?= htmlspecialchars((string)($facultyDetails['data']['username'] ?? '')) ?></p>
             <p><strong>Display Order:</strong> <?= htmlspecialchars((string)($facultyDetails['data']['sort_order'] ?? 1)) ?></p>
             <hr>
-            <p><strong>Status:</strong> <?= $facultyDetails['data']['status'] == 1 ? 'Active' : 'Inactive' ?></p>
+            <p><strong>Status:</strong> <?= ($facultyDetails['data']['status'] ?? 0) == 1 ? 'Active' : 'Inactive' ?></p>
         </div>
         <div class="card-footer">
 

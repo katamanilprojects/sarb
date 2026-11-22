@@ -38,7 +38,7 @@ final class AttendanceService
         $stmt=$this->db->prepare('SELECT id,subcode,sub_shortname,sub_fullname,sub_type FROM subjects WHERE class_id=? ORDER BY subject_sno,id');
         $stmt->bind_param('i',$classId);$stmt->execute();$subjects=[];
         foreach($stmt->get_result() as $row){$subjects[(int)$row['id']]=$row;}
-        $sql='SELECT st.id,st.username htno,u.name,COALESCE(st.date_of_joining,(SELECT MIN(j.doj) FROM temp_joiningdates j WHERE j.htno=st.username),c.start_date) joining_date FROM students st JOIN users u ON u.username=st.username JOIN classes c ON c.id=st.class_id WHERE st.class_id=? AND st.status=1';
+        $sql='SELECT st.id,st.username htno,u.name,COALESCE(st.date_of_joining,c.start_date) joining_date,COALESCE(st.date_of_ending,c.end_date) ending_date FROM students st JOIN users u ON u.username=st.username JOIN classes c ON c.id=st.class_id WHERE st.class_id=? AND (st.status=1 OR (st.date_of_ending IS NOT NULL AND st.date_of_ending>=CURDATE()))';
         if($studentId!==null){$sql.=' AND st.id=?';}
         $stmt=$this->db->prepare($sql);
         if($studentId!==null){$stmt->bind_param('ii',$classId,$studentId);}else{$stmt->bind_param('i',$classId);}
@@ -46,7 +46,7 @@ final class AttendanceService
         $sql="SELECT a.stu_id,a.sub_id,COUNT(*) conducted,SUM(a.status='P') present,
          SUM(a.status<>'P' AND EXISTS(SELECT 1 FROM student_permissions sp WHERE sp.stu_id=a.stu_id AND sp.class_id=st.class_id AND sp.date=a.date AND sp.hour=a.hour)) permission_absences
          FROM attendance a JOIN students st ON st.id=a.stu_id JOIN classes c ON c.id=st.class_id
-         WHERE st.class_id=? AND a.date>=COALESCE(st.date_of_joining,(SELECT MIN(j.doj) FROM temp_joiningdates j WHERE j.htno=st.username),c.start_date)";
+         WHERE st.class_id=? AND a.date>=COALESCE(st.date_of_joining,c.start_date) AND a.date<=COALESCE(st.date_of_ending,c.end_date)";
         $cutoff=$end??date('Y-m-d');
         $sql.=' AND a.date<=?';
         $args=[$classId,$cutoff];$types='is';
@@ -54,7 +54,7 @@ final class AttendanceService
         if($start!==null){$sql.=' AND a.date BETWEEN ? AND ?';$args[]=$start;$args[]=$end;$types.='ss';}
         $sql.=' GROUP BY a.stu_id,a.sub_id';$stmt=$this->db->prepare($sql);$stmt->bind_param($types,...$args);$stmt->execute();$counts=[];
         foreach($stmt->get_result() as $row){$counts[(int)$row['stu_id']][(int)$row['sub_id']]=$row;}
-        $expectedSql='SELECT st.id stu_id,ss.sub_id,COUNT(DISTINCT d.date,d.hour) expected FROM students st JOIN classes c ON c.id=st.class_id JOIN student_sub ss ON ss.stu_id=st.id JOIN diary d ON d.sub_id=ss.sub_id WHERE st.class_id=? AND d.date>=COALESCE(st.date_of_joining,(SELECT MIN(j.doj) FROM temp_joiningdates j WHERE j.htno=st.username),c.start_date) AND d.date<=?';
+        $expectedSql='SELECT st.id stu_id,ss.sub_id,COUNT(DISTINCT d.date,d.hour) expected FROM students st JOIN classes c ON c.id=st.class_id JOIN student_sub ss ON ss.stu_id=st.id JOIN diary d ON d.sub_id=ss.sub_id WHERE st.class_id=? AND d.date>=COALESCE(st.date_of_joining,c.start_date) AND d.date<=LEAST(COALESCE(st.date_of_ending,c.end_date),?)';
         $expectedArgs=[$classId,$cutoff];$expectedTypes='is';
         if($start!==null){$expectedSql.=' AND d.date>=?';$expectedArgs[]=$start;$expectedTypes.='s';}
         $expectedSql.=' GROUP BY st.id,ss.sub_id';

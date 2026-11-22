@@ -30,8 +30,12 @@ use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 
 // Load HTML into PhpSpreadsheet
+$safeHtml = preg_replace('/&(?!(?:[a-zA-Z]+|#\d+|#x[0-9a-fA-F]+);)/', '&amp;', $html);
 $reader = new \PhpOffice\PhpSpreadsheet\Reader\Html();
-$spreadsheet = $reader->loadFromString($html);
+$prevLibxmlErrors = libxml_use_internal_errors(true);
+$spreadsheet = $reader->loadFromString($safeHtml);
+libxml_clear_errors();
+libxml_use_internal_errors($prevLibxmlErrors);
 
 $sheet = $spreadsheet->getActiveSheet();
 
@@ -103,6 +107,11 @@ $sheet->getStyle($range)->applyFromArray($styleArray);
 $sheet->getDefaultRowDimension()->setRowHeight(20);
 foreach (range('A', $highestColumn) as $col) {
     $sheet->getColumnDimension($col)->setAutoSize(true);
+}
+
+// Clear any accidental output or warnings before streaming binary XLSX
+while (ob_get_level() > 0) {
+    ob_end_clean();
 }
 
 // Prepare download

@@ -86,7 +86,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
                         $classname = $details['data']['classname'] ?? "Unknown Class " . $current_sub_id; // Fallback
 
                         // Get students for this subject
-                        $current_students = $facultyObj->getMappedStudents($current_sub_id);
+                        $current_students = $facultyObj->getMappedStudents($current_sub_id, $selected_date);
 
                         // Add students to the grouped list
                         if (!isset($groupedStudentsList[$classname])) {
@@ -94,10 +94,12 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
                         }
 
                         foreach ($current_students as $student) {
-                            // Apply date_of_joining filter here
+                            // Apply date_of_joining and date_of_ending filter
                             $includeStudent = true;
                             if (!empty($student['date_of_joining']) && $student['date_of_joining'] > $selected_date) {
-                                $includeStudent = false; 
+                                $includeStudent = false; // Student joined after the attendance date
+                            } elseif (!empty($student['date_of_ending']) && $student['date_of_ending'] < $selected_date) {
+                                $includeStudent = false; // Student's enrollment ended before the attendance date
                             }
 
                             if ($includeStudent) {
@@ -317,7 +319,6 @@ $_SESSION['secretcode'] = bin2hex(random_bytes(32));
                                 
                                 <?php
                                 $sno = 0;
-                                // $st_htno_doj_res = $facultyObj->getTempStHTNoByDoJ($_POST['date']); // This check seems specific, may not apply to electives
                                 
                                 foreach ($groupedStudentsList as $classname => $students_in_group) {
                                     // Add a group header row

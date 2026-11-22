@@ -262,7 +262,6 @@ Directly verified against the system database schema (all active foreign key con
 | Table | Constraint Symbol | Foreign Key Column | Target Table & Column | Cascade / Action |
 |---|---|---|---|---|
 | `academic_settings_audit` | `fk_academic_settings_audit_setting` | `setting_id` | `academic_settings(id)` | ON DELETE CASCADE ON UPDATE CASCADE |
-| `activity_logs` | `activity_logs_ibfk_1` | `user_id` | `users(id)` | - |
 | `assessment_components` | `assessment_components_ibfk_1` | `assessment_id` | `internal_assessments(id)` | - |
 | `assessment_questions` | `assessment_questions_ibfk_3` | `blooms_level_id` | `blooms_levels(id)` | - |
 | `assessment_questions` | `assessment_questions_ibfk_2` | `component_id` | `assessment_components(id)` | - |
@@ -300,7 +299,6 @@ Directly verified against the system database schema (all active foreign key con
 | `faculties` | `faculties_ibfk_2` | `username` | `users(username)` | ON DELETE CASCADE ON UPDATE CASCADE |
 | `faculty_sub` | `faculty_sub_ibfk_2` | `faculty_id` | `faculties(id)` | ON UPDATE CASCADE |
 | `faculty_sub` | `faculty_sub_ibfk_3` | `sub_id` | `subjects(id)` | ON UPDATE CASCADE |
-| `fac_activity_logs` | `fac_activity_logs_ibfk_1` | `user_id` | `faculties(id)` | ON DELETE CASCADE ON UPDATE CASCADE |
 | `halls` | `halls_ibfk_1` | `building_id` | `buildings(id)` | ON DELETE CASCADE |
 | `internal_assessments` | `internal_assessments_ibfk_1` | `sub_id` | `subjects(id)` | - |
 | `internal_assessment_marks` | `internal_assessment_marks_ibfk_1` | `student_id` | `students(id)` | - |

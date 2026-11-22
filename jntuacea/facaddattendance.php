@@ -51,7 +51,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
         }
         if ($selected_sub_id && $selected_date) {
             if (empty($_POST['diary'])) {
-                $studentsList = $facultyObj->getMappedStudents($selected_sub_id);
+                $studentsList = $facultyObj->getMappedStudents($selected_sub_id, $selected_date);
                 $unmarkedHours = $facultyObj->getUnmarkedHours($selected_sub_id, $selected_date);
             } elseif (!empty($_POST['hours']) && !empty($_POST['diary'])) {
                 \FeatureManager::requireWriteAccess('MOD_ATTENDANCE');
@@ -212,13 +212,14 @@ $_SESSION['secretcode'] = bin2hex(random_bytes(32));
                                 echo "<tbody>";
 
                                 $sno = 0;
-                                $st_htno_doj_res = $facultyObj->getTempStHTNoByDoJ($_POST['date']);
                                 $details = $facultyObj->getClassSubjectFacultyDetails($selected_sub_id, $faculty_id);
                                 foreach ($studentsList as $student) {
                                     // Check if student should be included based on date of joining
                                     $includeStudent = true;
                                     if (!empty($student['date_of_joining']) && $student['date_of_joining'] > $selected_date) {
                                         $includeStudent = false; // Student joined after the attendance date
+                                    } elseif (!empty($student['date_of_ending']) && $student['date_of_ending'] < $selected_date) {
+                                        $includeStudent = false; // Student's enrollment ended before the attendance date
                                     }
 
                                     if ($includeStudent) {

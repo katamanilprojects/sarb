@@ -177,6 +177,7 @@ $_SESSION['secretcode'] = bin2hex(random_bytes(32));
                         <th>Roll Number</th>
                         <th>Student Name</th>
                         <th>Date of Joining</th>
+                        <th>Date of Ending</th>
                         <th>Status</th>
                         <?php if ($canMutate): ?>
                         <th>Actions</th>
@@ -192,6 +193,7 @@ $_SESSION['secretcode'] = bin2hex(random_bytes(32));
                         <td>{$student['roll_number']}</td>
                         <td>{$student['name']}</td>                        
                         <td>" . ($student['date_of_joining'] ?? 'Not Set') . "</td>
+                        <td>" . ($student['date_of_ending'] ?? 'Not Set') . "</td>
                         <td>" . ($student['status'] ? '<span class="badge bg-success">Active</span>' : '<span class="badge bg-secondary">Inactive</span>') . "</td>";
                         if ($canMutate):
                             echo "<td>"; ?>

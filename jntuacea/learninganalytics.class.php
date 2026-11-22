@@ -274,7 +274,7 @@ trait LearningAnalyticsTrait
         $sub_type = $this->getSubjectType($subject_id);
         $sub_ids = $this->normalizeSubjectIds($subject_id);
         $in = $this->buildInClause($sub_ids);
-        $isLab = ($sub_type === 'lab' || $sub_type === 'dti');
+        $isLab = ($sub_type === 'lab' || $sub_type === 'dti' || in_array($sub_type, ['skill', 'skill enhancement', 'skill oriented course'], true));
 
         $labelExpr = $isLab ? "'Lab CIA'" : "CONCAT('CIA - ', i.assessment_number)";
 

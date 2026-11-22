@@ -142,6 +142,38 @@ $_SESSION['secretcode'] = bin2hex(random_bytes(32));
                                         </tbody>
                                     </table>
                                 <?php
+                                } elseif (in_array(strtolower(trim($prg_res['sub_type'] ?? '')), ['skill', 'skill enhancement', 'skill oriented course'], true)) {
+                                    $assessmentDetails[1] = $ciaObj->isUGLabInternalAssessmentAdded($selected_sub_id, 1);
+                        ?>
+                                    <table class="table table-bordered">
+                                        <thead>
+                                            <tr>
+                                                <th>Assessment</th>
+                                                <th>Status</th>
+                                                <th>Marks (Overall)</th>
+                                                <th>Attachments</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr>
+                                                <td>Internal Assessment</td>
+                                                <td><?php echo empty($assessmentDetails[1]) ? 'Not Added' : 'Added'; ?></td>
+                                                <td>
+                                                    <?php
+                                                    if (empty($assessmentDetails[1])) {
+                                                        echo "<a href='facaddsecmarks.php?sub_id={$selected_sub_id}&assessment_number=1' class='btn btn-success btn-sm'>Add</a>";
+                                                    } else {
+                                                        echo "<a href='facviewsecmarks.php?sub_id={$selected_sub_id}&assessment_number=1' class='btn btn-info btn-sm'>View</a>";
+                                                    }
+                                                    ?>
+                                                </td>
+                                                <td>
+                                                    <?php echo "<a href='facciaattachments.php?sub_id={$selected_sub_id}&assessment_number=1' class='btn btn-primary btn-sm'>Attachments</a>"; ?>
+                                                </td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                <?php
                                 } elseif ($prg_res['sub_type'] == "dti") {
                                     // Fetch assessment details for both assessments
                                     for ($assessmentNumber = 1; $assessmentNumber <= 1; $assessmentNumber++) {

@@ -51,11 +51,11 @@ $facultyDetails = $hodObj->getFacultyDetails($faculty_id);
                 </div>
                 <div class="form-group">
                     <label for="email">Email:</label>
-                    <input type="email" class="form-control" name="email" value="<?= htmlspecialchars($facultyDetails['data']['email']) ?>" required>
+                    <input type="email" class="form-control" name="email" value="<?= htmlspecialchars((string)($facultyDetails['data']['email'] ?? '')) ?>" required>
                 </div>
                 <div class="form-group">
                     <label for="mobile">Mobile:</label>
-                    <input type="text" class="form-control" name="mobile" maxlength="10" pattern="[6789]{1}[0-9]{9}" value="<?= htmlspecialchars($facultyDetails['data']['mobile']) ?>" title="Enter Valid 10-digit Mobile Number" required>
+                    <input type="text" class="form-control" name="mobile" maxlength="10" pattern="[6789]{1}[0-9]{9}" value="<?= htmlspecialchars((string)($facultyDetails['data']['mobile'] ?? '')) ?>" title="Enter Valid 10-digit Mobile Number" required>
                 </div>
                 <div class="form-group">
                     <label for="status">Status:</label>

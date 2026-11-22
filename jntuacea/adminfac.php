@@ -148,12 +148,12 @@ $faculties = $adminObj->getFacultyByDepartment($dept_id);
                                         </td>
                                         <td>
                                             <span class="badge bg-secondary-subtle text-secondary border">
-                                                <?= htmlspecialchars($faculty['username']) ?>
+                                                <?= htmlspecialchars((string)($faculty['username'] ?? '')) ?>
                                             </span>
                                         </td>
-                                        <td><strong><?= htmlspecialchars($faculty['name']) ?></strong></td>
-                                        <td><?= htmlspecialchars($faculty['designation']) ?></td>
-                                        <td><?= htmlspecialchars($faculty['mobile']) ?></td>
+                                        <td><strong><?= htmlspecialchars((string)($faculty['name'] ?? '')) ?></strong></td>
+                                        <td><?= htmlspecialchars((string)($faculty['designation'] ?? '')) ?></td>
+                                        <td><?= htmlspecialchars((string)($faculty['mobile'] ?? '')) ?></td>
                                         <td class="text-center">
                                             <span class="badge <?= $faculty['status'] == 1 ? 'bg-success-subtle text-success border border-success-subtle' : 'bg-danger-subtle text-danger border border-danger-subtle' ?> px-2 py-1">
                                                 <?= $faculty['status'] == 1 ? 'Active' : 'Inactive' ?>

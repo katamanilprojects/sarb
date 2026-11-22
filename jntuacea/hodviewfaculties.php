@@ -62,10 +62,10 @@ $faculties = $hodObj->getFacultyByDepartment($_SESSION["dept_id"]);
                     ?>
                         <tr class="<?= $faculty['status'] == 1 ? '' : 'text-muted fst-italic' ?>">
                             <td class="text-center fw-bold text-muted"><?= $displaySeq ?></td>
-                            <td><?= htmlspecialchars($faculty['username']) ?></td>
-                            <td><?= htmlspecialchars($faculty['name']) ?></td>
-                            <td><?= htmlspecialchars($faculty['designation']) ?></td>
-                            <td><?= htmlspecialchars($faculty['mobile']) ?></td>
+                            <td><?= htmlspecialchars((string)($faculty['username'] ?? '')) ?></td>
+                            <td><?= htmlspecialchars((string)($faculty['name'] ?? '')) ?></td>
+                            <td><?= htmlspecialchars((string)($faculty['designation'] ?? '')) ?></td>
+                            <td><?= htmlspecialchars((string)($faculty['mobile'] ?? '')) ?></td>
                             <td class="text-capitalize <?= $faculty['status'] == 1 ? 'text-success' : 'text-danger' ?>">
                                 <?= $faculty['status'] == 1 ? 'Active' : 'Inactive' ?>
                             </td>

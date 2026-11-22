@@ -66,14 +66,14 @@ $facultyDetails = $hodObj->getFacultyDetails($faculty_id);
         </div>
 
         <div class="card-body">
-            <p><strong>Name:</strong> <?= htmlspecialchars($facultyDetails['data']['name']) ?></p>
-            <p><strong>Designation:</strong> <?= htmlspecialchars($facultyDetails['data']['designation']) ?></p>
-            <p><strong>Email:</strong> <?= htmlspecialchars($facultyDetails['data']['email']) ?></p>
-            <p><strong>Mobile:</strong> <?= htmlspecialchars($facultyDetails['data']['mobile']) ?></p>
+            <p><strong>Name:</strong> <?= htmlspecialchars((string)($facultyDetails['data']['name'] ?? '')) ?></p>
+            <p><strong>Designation:</strong> <?= htmlspecialchars((string)($facultyDetails['data']['designation'] ?? '')) ?></p>
+            <p><strong>Email:</strong> <?= htmlspecialchars((string)($facultyDetails['data']['email'] ?? '')) ?></p>
+            <p><strong>Mobile:</strong> <?= htmlspecialchars((string)($facultyDetails['data']['mobile'] ?? '')) ?></p>
             <hr>
-            <p><strong>Username:</strong> <?= htmlspecialchars($facultyDetails['data']['username']) ?></p>
+            <p><strong>Username:</strong> <?= htmlspecialchars((string)($facultyDetails['data']['username'] ?? '')) ?></p>
             <hr>
-            <p><strong>Status:</strong> <?= $facultyDetails['data']['status'] == 1 ? 'Active' : 'Inactive' ?></p>
+            <p><strong>Status:</strong> <?= ($facultyDetails['data']['status'] ?? 0) == 1 ? 'Active' : 'Inactive' ?></p>
         </div>
         <div class="card-footer">
 
@@ -82,9 +82,9 @@ $facultyDetails = $hodObj->getFacultyDetails($faculty_id);
 
                 <button type="submit" name="action" value="edit" class="btn btn-warning">Edit Profile</button>
             </form>
-            <form action="hodfacultyprofile.php" method="post" class="float-end" onsubmit="return confirm('Are you sure you want to Reset Password of <?= htmlspecialchars($facultyDetails['data']['name']); ?> ? \n Default Password will be Faculty Mobile Number.');">
+            <form action="hodfacultyprofile.php" method="post" class="float-end" onsubmit="return confirm('Are you sure you want to Reset Password of <?= htmlspecialchars((string)($facultyDetails['data']['name'] ?? '')); ?> ? \n Default Password will be Faculty Mobile Number.');">
                 <input type="hidden" name="faculty_id" value="<?= $faculty_id; ?>">
-                <input type="hidden" name="faculty_mobile" value="<?= htmlspecialchars($facultyDetails['data']['mobile']) ?>" />
+                <input type="hidden" name="faculty_mobile" value="<?= htmlspecialchars((string)($facultyDetails['data']['mobile'] ?? '')) ?>" />
                 <input type="hidden" name="whattodo" value="reset_password" />
                 <button type="submit" name="action" value="Reset Password" class="btn btn-secondary">Reset Password</button>
             </form>

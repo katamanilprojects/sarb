@@ -69,6 +69,7 @@ Student enrollment profiles linking roll numbers to academic cohorts and classes
 | `status` | `int(5)` | No | - | - | 1 = Active (enrolled), 0 = Detained / Inactive |
 | `updatedat` | `timestamp` | No | - | current_timestamp() | Last update timestamp |
 | `date_of_joining` | `date` | Yes | - | NULL | Official date of institutional admission |
+| `date_of_ending` | `date` | Yes | - | NULL | End date of student enrollment (mirrors classes.end_date, or earlier exit/withdrawal) |
 
 > **Foreign Keys**: `class_id` &rarr; `classes(id)`, `username` &rarr; `users(username)`
 
@@ -84,8 +85,8 @@ Academic departments across the institution.
 | `status` | `int(5)` | No | - | - | 1 = Active, 0 = Archived / Inactive |
 | `updatedat` | `timestamp` | No | - | current_timestamp() | Last update timestamp |
 
-### 1.5 `activity_logs`
-System-wide administrative audit trail capturing administrative transactions.
+### 1.5 `activity_logs` *(Deprecated & Dropped)*
+Legacy system-wide administrative audit trail capturing administrative transactions prior to Oct 2026. Superseded by `audit_logs` and archived off-cluster.
 
 | Column | Type | Nullable | Key | Default | Description |
 |---|---|---|---|---|---|
@@ -97,8 +98,8 @@ System-wide administrative audit trail capturing administrative transactions.
 
 > **Foreign Keys**: `user_id` &rarr; `users(id)`
 
-### 1.6 `fac_activity_logs`
-Dedicated legacy audit log tracking faculty operations (attendance marking, diary entries, deletion requests).
+### 1.6 `fac_activity_logs` *(Deprecated & Dropped)*
+Dedicated legacy audit log tracking faculty operations prior to Oct 2026. Superseded by `audit_logs` and archived off-cluster.
 
 | Column | Type | Nullable | Key | Default | Description |
 |---|---|---|---|---|---|
@@ -708,8 +709,8 @@ Staging table for bulk CSV/Excel import of UG Project internal assessment marks.
 
 > **Unique Keys**: (`student_id`,`subject_id`,`assessment_number`)
 
-### 6.11 `temp_joiningdates`
-Staging table for bulk student date of joining reconciliation imports.
+### 6.11 `temp_joiningdates` (Deprecated & Dropped)
+Legacy staging table previously used for MTech Sem 1 student date of joining reconciliation. Fully migrated to `students.date_of_joining` and dropped from the active database schema.
 
 | Column | Type | Nullable | Key | Default | Description |
 |---|---|---|---|---|---|

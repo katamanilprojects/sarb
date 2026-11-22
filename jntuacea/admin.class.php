@@ -944,7 +944,7 @@ class Admin extends User
     {
         $res = array();
         try {
-            $stmt = $this->conn->prepare("SELECT s.id, u.username as roll_number, u.name, u.email, u.mobile, u.status, u.role, s.date_of_joining
+            $stmt = $this->conn->prepare("SELECT s.id, u.username as roll_number, u.name, u.email, u.mobile, u.status, u.role, s.date_of_joining, s.date_of_ending
                  FROM students s
                  JOIN users u ON s.username = u.username
                  WHERE s.class_id = ? AND s.status = 1");
@@ -962,7 +962,7 @@ class Admin extends User
     {
         $res = array();
         try {
-            $stmt = $this->conn->prepare("SELECT s.id, u.username as roll_number, u.name, u.email, u.mobile, s.status, u.role, s.date_of_joining
+            $stmt = $this->conn->prepare("SELECT s.id, u.username as roll_number, u.name, u.email, u.mobile, s.status, u.role, s.date_of_joining, s.date_of_ending
                  FROM students s
                  JOIN users u ON s.username = u.username
                  WHERE s.class_id = ? order by s.status DESC, u.username ASC");
@@ -980,7 +980,7 @@ class Admin extends User
     {
         $res = array();
         try {
-            $stmt = $this->conn->prepare("SELECT s.id, u.username as roll_number, u.name, u.email, u.mobile, u.status, u.role, s.date_of_joining
+            $stmt = $this->conn->prepare("SELECT s.id, u.username as roll_number, u.name, u.email, u.mobile, u.status, u.role, s.date_of_joining, s.date_of_ending
                  FROM students s
                  JOIN users u ON s.username = u.username
                  WHERE s.id = ?");
@@ -994,23 +994,17 @@ class Admin extends User
         return $res;
     }
 
-    public function updateStudentDetails($student_id, $name, $roll_number, $email, $mobile, $date_of_joining = null)
+    public function updateStudentDetails($student_id, $name, $roll_number, $email, $mobile, $date_of_joining = null, $date_of_ending = null)
     {
         $res = array('status' => 0);
         try {
-            if ($date_of_joining) {
-                $stmt = $this->conn->prepare("UPDATE users u 
-                     JOIN students s ON u.username = s.username
-                     SET u.name = ?, u.username = ?, u.email = ?, u.mobile = ?, s.date_of_joining = ?
-                     WHERE s.id = ?");
-                $stmt->bind_param("sssssi", $name, $roll_number, $email, $mobile, $date_of_joining, $student_id);
-            } else {
-                $stmt = $this->conn->prepare("UPDATE users u 
-                     JOIN students s ON u.username = s.username
-                     SET u.name = ?, u.username = ?, u.email = ?, u.mobile = ?
-                     WHERE s.id = ?");
-                $stmt->bind_param("ssssi", $name, $roll_number, $email, $mobile, $student_id);
-            }
+            $date_of_joining = !empty($date_of_joining) ? $date_of_joining : null;
+            $date_of_ending = !empty($date_of_ending) ? $date_of_ending : null;
+            $stmt = $this->conn->prepare("UPDATE users u 
+                 JOIN students s ON u.username = s.username
+                 SET u.name = ?, u.username = ?, u.email = ?, u.mobile = ?, s.date_of_joining = ?, s.date_of_ending = ?
+                 WHERE s.id = ?");
+            $stmt->bind_param("ssssssi", $name, $roll_number, $email, $mobile, $date_of_joining, $date_of_ending, $student_id);
             if ($stmt->execute()) {
                 $res['status'] = 1; // Update successful
                 $adminId = $_SESSION['userid'] ?? ($_SESSION['user_id'] ?? 0);
@@ -1709,25 +1703,24 @@ class Admin extends User
                 $stmt2->close();
 
                 if (!$exists2) {
-                    // Add new student Class with date_of_joining
-                    if ($date_of_joining) {
-                        if ($stmt = $this->conn->prepare("INSERT INTO `students` (`username`, `class_id`, `status`, `date_of_joining`) VALUES (?, ?, ?, ?)")) {
-                            $stmt->bind_param("siis", $rollno, $class_id, $status, $date_of_joining);
-                            if (!$stmt->execute()) {
-                                $this->logs->errLog($myname . "Student insert not executed: " . $this->conn->error);
-                            }
-                        } else {
-                            $this->logs->errLog($myname . "Student insert not prepared: " . $this->conn->error);
+                    // Resolve date_of_joining: use provided value, else default to class start_date
+                    $resolvedJoining = !empty($date_of_joining) ? $date_of_joining : null;
+                    if (empty($resolvedJoining)) {
+                        $stmtDate = $this->conn->prepare("SELECT start_date FROM classes WHERE id = ?");
+                        $stmtDate->bind_param("i", $class_id);
+                        $stmtDate->execute();
+                        $stmtDate->bind_result($resolvedJoining);
+                        $stmtDate->fetch();
+                        $stmtDate->close();
+                    }
+
+                    if ($stmt = $this->conn->prepare("INSERT INTO `students` (`username`, `class_id`, `status`, `date_of_joining`, `date_of_ending`) VALUES (?, ?, ?, ?, (SELECT end_date FROM classes WHERE id = ?))")) {
+                        $stmt->bind_param("siisi", $rollno, $class_id, $status, $resolvedJoining, $class_id);
+                        if (!$stmt->execute()) {
+                            $this->logs->errLog($myname . "Student insert not executed: " . $this->conn->error);
                         }
                     } else {
-                        if ($stmt = $this->conn->prepare("INSERT INTO `students` (`username`, `class_id`, `status`) VALUES (?, ?, ?)")) {
-                            $stmt->bind_param("sii", $rollno, $class_id, $status);
-                            if (!$stmt->execute()) {
-                                $this->logs->errLog($myname . "Student insert not executed: " . $this->conn->error);
-                            }
-                        } else {
-                            $this->logs->errLog($myname . "Student insert not prepared: " . $this->conn->error);
-                        }
+                        $this->logs->errLog($myname . "Student insert not prepared: " . $this->conn->error);
                     }
                 }
 
@@ -1746,7 +1739,7 @@ class Admin extends User
         return $res;
     }
 
-    public function unEnrollClassStudent($stroll, $class_id)
+    public function unEnrollClassStudent($stroll, $class_id, $exit_date = null)
     {
         $myname = $this->classname . " - unEnrollClassStudent - ";
         $res = array();
@@ -1754,18 +1747,48 @@ class Admin extends User
 
         try {
             if (!empty($this->conn)) {
-                if ($stmt = $this->conn->prepare("DELETE FROM `students` WHERE `username`=? AND `class_id`=?")) {
-                    $stmt->bind_param("si", $stroll, $class_id);
-                    if ($stmt->execute()) {
-                        $res['status'] = 1;
-                        $adminId = $_SESSION['userid'] ?? ($_SESSION['user_id'] ?? 0);
-                        $actorRole = $_SESSION['role'] ?? 'admin';
-                        $this->dbActivityLog($adminId, "UNENROLL_STUDENT", "Un-enrolled student $stroll from class ID $class_id", $actorRole, "STUDENT", $stroll);
-                    } else {
-                        $this->logs->errLog($myname . "Statement not executed: " . $this->conn->error);
+                // Check if student has attendance or marks
+                $hasRecords = false;
+                $chk = $this->conn->prepare("SELECT 1 FROM `attendance` a JOIN `students` s ON a.stu_id = s.id WHERE s.username = ? AND s.class_id = ? LIMIT 1");
+                if ($chk) {
+                    $chk->bind_param("si", $stroll, $class_id);
+                    $chk->execute();
+                    $chk->store_result();
+                    $hasRecords = ($chk->num_rows > 0);
+                    $chk->close();
+                }
+
+                if ($hasRecords) {
+                    // Soft-unenroll: preserve past attendance, set status = 0 and date_of_ending to exit date
+                    $exit = !empty($exit_date) ? $exit_date : date('Y-m-d');
+                    if ($stmt = $this->conn->prepare("UPDATE `students` SET `status` = 0, `date_of_ending` = LEAST(?, (SELECT end_date FROM classes WHERE id = ?)) WHERE `username` = ? AND `class_id` = ?")) {
+                        $stmt->bind_param("sisi", $exit, $class_id, $stroll, $class_id);
+                        if ($stmt->execute()) {
+                            $res['status'] = 1;
+                            $adminId = $_SESSION['userid'] ?? ($_SESSION['user_id'] ?? 0);
+                            $actorRole = $_SESSION['role'] ?? 'admin';
+                            $this->dbActivityLog($adminId, "UNENROLL_STUDENT", "Archived/Withdrawn student $stroll from class ID $class_id with end date $exit", $actorRole, "STUDENT", $stroll);
+                        } else {
+                            $this->logs->errLog($myname . "Statement not executed: " . $this->conn->error);
+                        }
+                        $stmt->close();
                     }
                 } else {
-                    $this->logs->errLog($myname . "Not prepared: " . $this->conn->error);
+                    // No attendance records exist: safe to hard delete
+                    if ($stmt = $this->conn->prepare("DELETE FROM `students` WHERE `username`=? AND `class_id`=?")) {
+                        $stmt->bind_param("si", $stroll, $class_id);
+                        if ($stmt->execute()) {
+                            $res['status'] = 1;
+                            $adminId = $_SESSION['userid'] ?? ($_SESSION['user_id'] ?? 0);
+                            $actorRole = $_SESSION['role'] ?? 'admin';
+                            $this->dbActivityLog($adminId, "UNENROLL_STUDENT", "Un-enrolled student $stroll from class ID $class_id", $actorRole, "STUDENT", $stroll);
+                        } else {
+                            $this->logs->errLog($myname . "Statement not executed: " . $this->conn->error);
+                        }
+                        $stmt->close();
+                    } else {
+                        $this->logs->errLog($myname . "Not prepared: " . $this->conn->error);
+                    }
                 }
             } else {
                 $this->logs->errLog($myname . "Mysqli Error or else");
@@ -1785,8 +1808,14 @@ class Admin extends User
         $res['status'] = 0;
         try {
             if (!empty($this->conn)) {
-                $stmt = $this->conn->prepare("UPDATE students SET status=? WHERE username=? AND class_id=?");
-                $stmt->bind_param("isi", $status, $rollno, $class_id);
+                if ($status == 0) {
+                    $today = date('Y-m-d');
+                    $stmt = $this->conn->prepare("UPDATE students SET status = 0, date_of_ending = LEAST(?, (SELECT end_date FROM classes WHERE id = ?)) WHERE username = ? AND class_id = ?");
+                    $stmt->bind_param("sisi", $today, $class_id, $rollno, $class_id);
+                } else {
+                    $stmt = $this->conn->prepare("UPDATE students SET status = 1, date_of_ending = (SELECT end_date FROM classes WHERE id = ?) WHERE username = ? AND class_id = ?");
+                    $stmt->bind_param("isi", $class_id, $rollno, $class_id);
+                }
                 if ($stmt->execute()) {
                     $res['status'] = 1;
                     $adminId = $_SESSION['userid'] ?? ($_SESSION['user_id'] ?? 0);

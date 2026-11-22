@@ -7,7 +7,18 @@ $prg_res = $facultyObj->getPrgCodeBySubID($selected_sub_id);
 
 if (!empty($prg_res['prg_code'])) {
     if ($prg_res['prg_code'] == "A") {
-        if ($prg_res["sub_type"] == "lab") {
+        $subTypeLower = strtolower(trim($prg_res['sub_type'] ?? ''));
+        if (in_array($subTypeLower, ['skill', 'skill enhancement', 'skill oriented course'], true)) {
+            // Skill Enhancement / Skill Oriented Course — single assessment, stored in uglab table
+            foreach ($studentList as &$student) {
+                $marks = $facultyObj->getStUGLabInternalAssessmentMarks($student['id'], $selected_sub_id, 1);
+                $student['marks'][1] = !empty($marks) ? $marks[0] : null;
+                if (!empty($marks)) {
+                    $includeInternalMarks = true;
+                }
+            }
+            unset($student);
+        } elseif ($prg_res["sub_type"] == "lab") {
             // Fetch assessment details for both assessments
             for ($assessmentNumber = 1; $assessmentNumber <= 1; $assessmentNumber++) {
                 foreach ($studentList as &$student) {

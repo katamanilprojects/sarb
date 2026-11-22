@@ -122,7 +122,7 @@ For regulatory auditing and compliance retention, never truncate or drop evidenc
 - **`report_snapshots`**: Reproducible report metric and policy SHA-256 hashes (`cqi_atr`, `external_co_attainment`).
 - **`academic_settings_audit` & `academic_policy_versions`**: Immutable log of academic policy parameter mutations and regulation-wide SHA-256 policy versions.
 - **`course_completion_audits` & `course_cqi_actions`**: Formal NBA Criterion 2.2 course delivery records and Criterion 3 closed-loop CQI action records.
-- **`activity_logs` & `fac_activity_logs`**: Legacy operational log tables.
+- **`activity_logs` & `fac_activity_logs`**: Legacy operational log tables (archived and dropped; superseded by `audit_logs`).
 
 ---
 

@@ -38,6 +38,9 @@ Thumbs.db
 # 4. Legacy, Backups, and Scratch Archives
 ignore_old/
 resultsold/
+*copy/
+*copy*/
+storage/
 database/dumps/
 *.dump
 *.tar

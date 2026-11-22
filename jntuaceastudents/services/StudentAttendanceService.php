@@ -23,13 +23,11 @@ class StudentAttendanceService extends BaseService {
         FROM attendance a 
         JOIN class_timings ct ON a.hour = ct.id 
         JOIN students s ON a.stu_id = s.id
+        JOIN classes c ON c.id = s.class_id
         WHERE a.sub_id = ? 
         AND a.stu_id = ?
-        AND a.date >= COALESCE(
-            s.date_of_joining, 
-            (SELECT j.doj FROM temp_joiningdates j WHERE j.htno = s.username), 
-            '1900-01-01'
-        )
+        AND a.date >= COALESCE(s.date_of_joining, c.start_date)
+        AND a.date <= COALESCE(s.date_of_ending, c.end_date)
         ORDER BY a.date, ct.id
         ";
         $stmt = $this->conn->prepare($query);
@@ -198,12 +196,8 @@ class StudentAttendanceService extends BaseService {
             JOIN classes c ON c.id = sub.class_id
             WHERE a.stu_id = ? 
               AND sub.class_id = ?
-              AND a.date >= COALESCE(
-                  s.date_of_joining, 
-                  (SELECT MIN(j.doj) FROM temp_joiningdates j WHERE j.htno = s.username), 
-                  c.start_date,
-                  '1900-01-01'
-              )
+              AND a.date >= COALESCE(s.date_of_joining, c.start_date)
+              AND a.date <= COALESCE(s.date_of_ending, c.end_date)
             GROUP BY a.sub_id
         ";
 

@@ -33,7 +33,7 @@ trait COAttainmentTrait
         $subRes = $this->fetchAssoc($subQuery, $in['params']);
         foreach ($subRes as $row) {
             $st = strtolower($row['sub_type'] ?? 'theory');
-            if ($st === 'lab' || $st === 'dti') {
+            if ($st === 'lab' || $st === 'dti' || in_array($st, ['skill', 'skill enhancement', 'skill oriented course'], true)) {
                 return $st;
             }
         }

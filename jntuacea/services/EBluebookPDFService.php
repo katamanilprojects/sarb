@@ -933,6 +933,28 @@ class EBluebookPDFService
                         </tr>';
                     }
                     $internalMarksHTML .= '</tbody></table>';
+                } elseif (in_array(strtolower(trim($prg_res['sub_type'] ?? '')), ['skill', 'skill enhancement', 'skill oriented course'], true)) {
+                    $internalMarksHTML = '<table border="1" cellpadding="5" cellspacing="0" style="font-size: 12px; border-collapse:collapse; width: 100%;">
+                    <thead>
+                        <tr>
+                            <th style="width:30px; font-size:11; text-align:center; vertical-align:middle;">S.No</th>
+                            <th style="width:120px; font-size:11; text-align:center; vertical-align:middle;">Adm.No</th>
+                            <th style="width:200px; font-size:11; text-align:center; vertical-align:middle;">Continuous Internal Assessment (Max 30)</th>
+                        </tr>
+                    </thead>
+                    <tbody>';
+                    $iSno = 1;
+                    foreach ($studentList as $student) {
+                        $mDay = $student['marks'][1]['day_to_day_marks'] ?? null;
+                        $mInt = $student['marks'][1]['internal_test_marks'] ?? null;
+                        $assessment1Total = ($mDay !== null || $mInt !== null) ? round((float)($mDay ?? 0) + (float)($mInt ?? 0)) : '-';
+                        $internalMarksHTML .= '<tr>
+                            <td style="font-size:11; text-align:center;">' . $iSno++ . '</td>
+                            <td style="font-size:11; text-align:center;">' . htmlspecialchars($student['username']) . '</td>
+                            <td style="font-size:11; text-align:center; font-weight:bold;">' . $assessment1Total . '</td>
+                        </tr>';
+                    }
+                    $internalMarksHTML .= '</tbody></table>';
                 } elseif ($prg_res["sub_type"] == "lab" || $prg_res["sub_type"] == "dti") {
                     $col1 = ($prg_res["sub_type"] == "dti") ? "Activity" : "Day-to-Day";
                     $internalMarksHTML = '<table border="1" cellpadding="5" cellspacing="0" style="font-size: 12px; border-collapse:collapse; width: 100%;">

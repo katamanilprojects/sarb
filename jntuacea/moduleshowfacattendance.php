@@ -272,6 +272,36 @@ $lesserPct = round($lesserWt * 100);
                         </tr>';
                             }
                             echo $internalMarksHeader . $internalMarksContent . $internalMarksFooter;
+                        } elseif (in_array(strtolower(trim($prg_res['sub_type'] ?? '')), ['skill', 'skill enhancement', 'skill oriented course'], true)) {
+                            // Skill Enhancement / Skill Oriented Course — single CIA column (Max 30)
+                            $internalMarksHeader = '
+                        <table border="1" id="internalMarksTable" cellpadding="5" cellspacing="0" style="font-size: 12px; border-collapse:collapse; width: 100%;" class="table table-bordered">
+                            <thead>
+                                <tr>
+                                    <th style="width:25px; font-size:11; text-align:center; vertical-align:middle;">S.No</th>
+                                    <th style="width:80px; font-size:11; text-align:center; vertical-align:middle;">Adm.No</th>
+                                    <th style="width:150px; font-size:11; text-align:center; vertical-align:middle;">Continuous Internal Assessment (Max 30)</th>
+                                </tr>
+                            </thead>
+                            <tbody>';
+                            $internalMarksFooter = '</tbody>
+                        </table>';
+                            $internalMarksContent = '';
+                            $sno = 1;
+                            foreach ($studentList as $student) {
+                                $mDay = $student['marks'][1]['day_to_day_marks'] ?? null;
+                                $mInt = $student['marks'][1]['internal_test_marks'] ?? null;
+                                $ciaTotal = ($mDay !== null || $mInt !== null)
+                                    ? round((float)($mDay ?? 0) + (float)($mInt ?? 0))
+                                    : '';
+                                $internalMarksContent .= '
+                        <tr>
+                            <td style="font-size:11; text-align:center;">' . $sno++ . '</td>
+                            <td style="font-size:11; text-align:center;">' . htmlspecialchars($student['username']) . '</td>
+                            <td style="font-size:11; text-align:center; font-weight:bold;">' . $ciaTotal . '</td>
+                        </tr>';
+                            }
+                            echo $internalMarksHeader . $internalMarksContent . $internalMarksFooter;
                         } elseif ($prg_res["sub_type"] == "lab" || $prg_res["sub_type"] == "dti") {
                             if ($prg_res["sub_type"] == "dti") {
                                 $col1 = "Activity";

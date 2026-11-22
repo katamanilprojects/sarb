@@ -94,23 +94,23 @@ $_SESSION['secretcode'] = bin2hex(random_bytes(32));
                             <table class="table table-sm">
                                 <tr>
                                     <td><strong>Username:</strong></td>
-                                    <td><?php echo htmlspecialchars($faculty_details['username']); ?></td>
+                                    <td><?php echo htmlspecialchars((string)($faculty_details['username'] ?? '')); ?></td>
                                 </tr>
                                 <tr>
                                     <td><strong>Name:</strong></td>
-                                    <td><?php echo htmlspecialchars($faculty_details['name']); ?></td>
+                                    <td><?php echo htmlspecialchars((string)($faculty_details['name'] ?? '')); ?></td>
                                 </tr>
                                 <tr>
                                     <td><strong>Email:</strong></td>
-                                    <td><?php echo htmlspecialchars($faculty_details['email']); ?></td>
+                                    <td><?php echo htmlspecialchars((string)($faculty_details['email'] ?? '')); ?></td>
                                 </tr>
                                 <tr>
                                     <td><strong>Mobile:</strong></td>
-                                    <td><?php echo htmlspecialchars($faculty_details['mobile']); ?></td>
+                                    <td><?php echo htmlspecialchars((string)($faculty_details['mobile'] ?? '')); ?></td>
                                 </tr>
                                 <tr>
                                     <td><strong>Designation:</strong></td>
-                                    <td><?php echo htmlspecialchars($faculty_details['designation']); ?></td>
+                                    <td><?php echo htmlspecialchars((string)($faculty_details['designation'] ?? '')); ?></td>
                                 </tr>
                                 <tr>
                                     <td><strong>Status:</strong></td>

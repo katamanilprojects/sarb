@@ -71,27 +71,27 @@ $hodDetails = $adminObj->getHODDetailsByDeptID($dept_id);
         </div>
 
         <div class="card-body">
-            <p><strong>Name:</strong> <?= htmlspecialchars($hodDetails['data']['name']) ?></p>
-            <p><strong>Email:</strong> <?= htmlspecialchars($hodDetails['data']['email']) ?></p>
-            <p><strong>Mobile:</strong> <?= htmlspecialchars($hodDetails['data']['mobile']) ?></p>
+            <p><strong>Name:</strong> <?= htmlspecialchars((string)($hodDetails['data']['name'] ?? '')) ?></p>
+            <p><strong>Email:</strong> <?= htmlspecialchars((string)($hodDetails['data']['email'] ?? '')) ?></p>
+            <p><strong>Mobile:</strong> <?= htmlspecialchars((string)($hodDetails['data']['mobile'] ?? '')) ?></p>
             <hr>
-            <p><strong>Username:</strong> <?= htmlspecialchars($hodDetails['data']['username']) ?></p>
+            <p><strong>Username:</strong> <?= htmlspecialchars((string)($hodDetails['data']['username'] ?? '')) ?></p>
             <hr>
-            <p><strong>Status:</strong> <?= $hodDetails['data']['status'] == 1 ? 'Active' : 'Inactive' ?></p>
+            <p><strong>Status:</strong> <?= ($hodDetails['data']['status'] ?? 0) == 1 ? 'Active' : 'Inactive' ?></p>
         </div>
         <div class="card-footer">
 
             <form action="edit_hod.php" method="post" class="float-start">
-                <input type="hidden" name="dept_id" value="<?= htmlspecialchars($_POST['dept_id']) ?>">
-                <input type="hidden" name="dept_fullname" value="<?= htmlspecialchars($_POST['dept_fullname']) ?>">
+                <input type="hidden" name="dept_id" value="<?= htmlspecialchars((string)($_POST['dept_id'] ?? '')) ?>">
+                <input type="hidden" name="dept_fullname" value="<?= htmlspecialchars((string)($_POST['dept_fullname'] ?? '')) ?>">
 
                 <button type="submit" name="action" value="edit" class="btn btn-warning">Edit HOD Profile</button>
             </form>
-            <form action="hod_profile.php" method="post" class="float-end" onsubmit="return confirm('Are you sure you want to Reset Password of <?= htmlspecialchars($hodDetails['data']['name']); ?> ? \n Default Password will be HOD Mobile Number.');">
+            <form action="hod_profile.php" method="post" class="float-end" onsubmit="return confirm('Are you sure you want to Reset Password of <?= htmlspecialchars((string)($hodDetails['data']['name'] ?? '')); ?> ? \n Default Password will be HOD Mobile Number.');">
 
-                <input type="hidden" name="dept_id" value="<?= htmlspecialchars($_POST['dept_id']) ?>">
-                <input type="hidden" name="dept_fullname" value="<?= htmlspecialchars($_POST['dept_fullname']) ?>">
-                <input type="hidden" name="mobile" value="<?= htmlspecialchars($hodDetails['data']['mobile']) ?>">
+                <input type="hidden" name="dept_id" value="<?= htmlspecialchars((string)($_POST['dept_id'] ?? '')) ?>">
+                <input type="hidden" name="dept_fullname" value="<?= htmlspecialchars((string)($_POST['dept_fullname'] ?? '')) ?>">
+                <input type="hidden" name="mobile" value="<?= htmlspecialchars((string)($hodDetails['data']['mobile'] ?? '')) ?>">
                 <input type="hidden" name="whattodo" value="reset_password" />
                 <button type="submit" name="action" value="Reset Password" class="btn btn-secondary">Reset Password</button>
             </form>

@@ -141,7 +141,7 @@ Located in `jntuacea/logs/` and `jntuaceastudents/logs/` with daily-stamped log 
 - **`report_snapshots` Table**: Persists reproducible report state (`policy_hash`, `metrics_hash`, `scope_json`, `metrics_json`, `cutoff_at`) for official accreditation exports such as Action Taken Reports (`download_atr.php`).
 - **`student_risk_snapshots` Table**: Stores daily/periodic attendance risk evaluation snapshots computed via `\College\AttendanceService` and predictive background analytics (`ai_pipeline/`), recording `policy_hash`, canonical category (`ELIGIBLE`, `CONDONABLE`, `DETAINED`, `POLICY_REVIEW`, `DATA_UNAVAILABLE`), and JSON metrics (`attendance_pct`, `safe_margin`, `recovery_periods`).
 - **`ai_analysis_reports` Table**: Stores human-reviewable draft and finalized AI analytics reports (`report_type`, `entity_type`, `entity_id`, `source_hash`, `analysis_json`, `model_used`, `status`).
-- **`activity_logs` & `fac_activity_logs` Tables**: Legacy administrative and faculty operational log tables retained for historical continuity.
+- **`activity_logs` & `fac_activity_logs` Tables (Deprecated & Dropped)**: Legacy administrative and faculty operational log tables (prior to Oct 2026), superseded by `audit_logs` and archived off-cluster.
 
 ---
 

@@ -19,11 +19,12 @@ final class CiaCalculator
         $kind = $custom['kind'] ?? match ($type) {
             'theory', 'pe', 'oe' => 'UG_THEORY',
             'lab' => 'UG_LAB', 'project' => 'UG_PROJECT',
+            'skill', 'skill enhancement', 'skill oriented course' => 'UG_SEC',
             default => throw new \DomainException('Configure a CIA scheme for subject type ' . $course['sub_type'] . '.'),
         };
         $fields = match ($kind) {
             'UG_THEORY'=>['subjective_marks','objective_marks','assignment_marks'],
-            'UG_LAB'=>['day_to_day_marks','internal_test_marks'],
+            'UG_LAB', 'UG_SEC'=>['day_to_day_marks','internal_test_marks'],
             'UG_PROJECT'=>['component1_marks','component2_marks'],
             'PG_THEORY', 'PG_LAB'=>['marks'],
             default=>throw new \DomainException('Unsupported CIA calculation kind.'),
@@ -64,7 +65,7 @@ final class CiaCalculator
             if($kind===$extraKind && isset($settings[$key]) && isset($maxima[$number]) && abs((float)$maxima[$number]-(float)$settings[$key])>0.000001){throw new \DomainException('Separate component maxima must match the regulation settings.');}
         }
         $fieldMaxima=[];
-        $keys=match($kind){'UG_THEORY'=>['subjective_marks'=>'theory_mid_subjective_condensed','objective_marks'=>'theory_mid_objective_marks','assignment_marks'=>'theory_assignment_marks'], 'UG_LAB'=>['day_to_day_marks'=>'lab_cia_day_to_day_marks','internal_test_marks'=>'lab_cia_internal_test_marks'],default=>[]};
+        $keys=match($kind){'UG_THEORY'=>['subjective_marks'=>'theory_mid_subjective_condensed','objective_marks'=>'theory_mid_objective_marks','assignment_marks'=>'theory_assignment_marks'], 'UG_LAB'=>['day_to_day_marks'=>'lab_cia_day_to_day_marks','internal_test_marks'=>'lab_cia_internal_test_marks'], 'UG_SEC'=>[], default=>[]};
         foreach($keys as $field=>$key){if(isset($settings[$key])){$fieldMaxima[$field]=MarksNormalizer::number($settings[$key],'CIA field maximum');}}
         return ['field_maxima'=>$fieldMaxima,'kind'=>$kind,'fields'=>$fields,'required'=>$numbers,'weighted'=>$weighted,'better'=>(float)$better,'lesser'=>(float)$lesser,
             'maximum'=>(float)$maximum,'rounding'=>$rounding,'component_maxima'=>$maxima];

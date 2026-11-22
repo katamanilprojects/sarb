@@ -334,7 +334,7 @@ The Articulation Matrix maps each Course Outcome (CO1 through CO6) to the 12 Gra
 
 ### 4.6 System Validations & Integrity Rules
 - **Scale Restrictions**: Only integer weights `0, 1, 2, 3` are accepted.
-- **Audit Logging**: Every matrix modification records a timestamped entry in `fac_activity_logs`.
+- **Audit Logging**: Every matrix modification records a timestamped entry in `audit_logs`.
 - **Dossier Integration**: This saved matrix is automatically injected into Section 1 of the official university e-Bluebook and the NBA Attainment Dossier PDF.
 
 ---
@@ -615,7 +615,7 @@ To provide instructors with a self-service correction mechanism for clerical mis
 - **Automated Date Boundary Check**: The system validates:
   $$\text{Date Difference} = \text{Current Date} - \text{Session Date} \le 7 \text{ Days}$$
   If $\text{Date Difference} > 7$, the submission is rejected with the message: *"Attendance modifications are restricted to sessions within the last 7 days. Please submit a formal HoD Deletion Request."*
-- **Audit Logging**: The modification timestamp, old status, new status, and faculty user ID are logged into `fac_activity_logs`.
+- **Audit Logging**: The modification timestamp, old status, new status, and faculty user ID are logged into `audit_logs`.
 
 ---
 
@@ -1632,7 +1632,7 @@ This feature enables faculty members to maintain account security by updating th
 - Current Password: `••••••••••••`
 - New Password: `Dbms#Faculty2026!`
 - Confirm Password: `Dbms#Faculty2026!`
-- Result: Updated successfully. A timestamped security log is recorded in `audit_logs` (and `fac_activity_logs`).
+- Result: Updated successfully. A timestamped security log is recorded in `audit_logs`.
 
 ---
 

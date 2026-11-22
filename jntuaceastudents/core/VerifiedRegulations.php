@@ -25,7 +25,8 @@ final class VerifiedRegulations
         $theory=['kind'=>$pg?'PG_THEORY':'UG_THEORY','required_assessments'=>$required,'better_weight'=>$weight,'lesser_weight'=>round(1-$weight,2),'component_maxima'=>$maxima,'rounding'=>'NEAREST_INTEGER'];
         $laboratory=['kind'=>$pg?'PG_LAB':'UG_LAB','required_assessments'=>$lab,'component_maxima'=>array_combine($lab,count($lab)===2?[30,10]:[$pg?40:30]),'rounding'=>'NEAREST_INTEGER'];
         $settings+=['theory_cia_total_marks'=>$pg?40:30,'theory_mid_better_weight'=>$weight,'theory_mid_lesser_weight'=>round(1-$weight,2)];
-        $schemes=['theory'=>$theory,'pe'=>$theory,'oe'=>$theory,'lab'=>$laboratory];
+        $sec=['kind'=>'UG_SEC','required_assessments'=>[1],'component_maxima'=>[1=>30],'rounding'=>'NEAREST_INTEGER'];
+        $schemes=['theory'=>$theory,'pe'=>$theory,'oe'=>$theory,'lab'=>$laboratory,'skill'=>$sec,'skill enhancement'=>$sec,'skill oriented course'=>$sec];
         $grades=array_map(static fn($b)=>['grade'=>$b[0],'points'=>$b[1],'min_percent'=>$b[2],'max_percent'=>$b[3]],$bands);
         $sourceHashes=['mca_r20_regulations.pdf'=>'d9266dc1397a603979f73697e427ad68556af9c71da9e55d5b7ea462c187d967','mtech_r21_regulations.pdf'=>'8b6e55c5d528b590e38e864c899ded2d17c4886d921dfdf8528a1593690b9556','btech_r23_regulations.pdf'=>'ff69c5b814088cc6ddafadc0ab850f5442f49d9b2d0f18dca88a11e0ca09aa4a','mtech_r25_regulations.pdf'=>'35f1e84b23ece5fb8338247bb3c181ea13174e3c74234829bbec5d0ac9e3ab17'];
         return ['source_sha256'=>$sourceHashes[$source],'source'=>$source,'section'=>$section,'settings'=>$settings,'schemes'=>$schemes,'grade_bands'=>$grades,'internal_max'=>$pg?40:30,'external_max'=>$pg?60:70];

@@ -3,7 +3,7 @@
                 <h4 class="mb-1">Analysis for: <?php echo htmlspecialchars($subject_details_header); ?></h4>
                 <h6 class="mb-0">Assessment Scope:
                     <?php
-                    $is_lab_scope = (isset($selected_sub_type) && ($selected_sub_type === 'lab' || $selected_sub_type === 'dti'));
+                    $is_lab_scope = (isset($selected_sub_type) && ($selected_sub_type === 'lab' || $selected_sub_type === 'dti' || in_array(strtolower(trim($selected_sub_type)), ['skill', 'skill enhancement', 'skill oriented course'], true)));
                     if (strcasecmp((string)$selected_assessment_number, 'see') === 0) {
                         echo "Semester End Examination (SEE)";
                     } elseif ($is_lab_scope) {

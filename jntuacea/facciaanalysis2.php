@@ -214,7 +214,7 @@ if (!empty($selected_sub_id) && !empty($facultySubjects)) {
             $subject_details_header = "{$base_details['base_name']} ({$base_details['base_code']}) [All Batches Combined] - {$className} - {$acadYear}";
             foreach ($matched_subs as $s) {
                 $st = strtolower($s['sub_type'] ?? 'theory');
-                if ($st === 'lab' || $st === 'dti') {
+                if ($st === 'lab' || $st === 'dti' || in_array($st, ['skill', 'skill enhancement', 'skill oriented course'], true)) {
                     $selected_sub_type = $st;
                     break;
                 }
@@ -232,8 +232,9 @@ if (!empty($selected_sub_id) && !empty($facultySubjects)) {
     }
 }
 
-// For Lab subjects, there is only 1 CIA, so default to 1 if not set or invalid
-if ($selected_sub_id && ($selected_sub_type === 'lab' || $selected_sub_type === 'dti')) {
+// For Lab / SEC subjects, there is only 1 CIA, so default to 1 if not set or invalid
+$isPracticalMode = ($selected_sub_type === 'lab' || $selected_sub_type === 'dti' || in_array($selected_sub_type, ['skill', 'skill enhancement', 'skill oriented course'], true));
+if ($selected_sub_id && $isPracticalMode) {
     if (empty($selected_assessment_number) || $selected_assessment_number == '2') {
         $selected_assessment_number = '1';
     }
@@ -311,8 +312,8 @@ require_once("facheader.php"); // Make sure path is correct
                             $isSeeEnabled = \FeatureManager::isModuleEnabled('MOD_SEE_MARKS');
                             $assessments = [];
                             if ($isCiaEnabled) {
-                                if ($selected_sub_type === 'lab' || $selected_sub_type === 'dti') {
-                                    $assessments[1] = "Lab CIA";
+                                if ($isPracticalMode) {
+                                    $assessments[1] = ($selected_sub_type === 'lab') ? "Lab CIA" : "Continuous CIA";
                                 } else {
                                     $assessments[1] = "CIA 1";
                                     $assessments[2] = "CIA 2";

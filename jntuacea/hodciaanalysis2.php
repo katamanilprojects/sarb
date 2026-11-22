@@ -244,7 +244,7 @@ require_once("hodheader.php");
             foreach ($facultySubjects['data'] as $subject) {
                 if (in_array($subject['id'], $selected_id_list)) {
                     $st = strtolower($subject['sub_type'] ?? 'theory');
-                    if ($st === 'lab' || $st === 'dti') {
+                    if ($st === 'lab' || $st === 'dti' || in_array($st, ['skill', 'skill enhancement', 'skill oriented course'], true)) {
                         $selected_sub_type = $st;
                         break;
                     }
@@ -253,7 +253,8 @@ require_once("hodheader.php");
         }
         $isCiaEnabled = \FeatureManager::isModuleEnabled('MOD_CIA_MARKS');
         $isSeeEnabled = \FeatureManager::isModuleEnabled('MOD_SEE_MARKS');
-        if ($selected_sub_type === 'lab' || $selected_sub_type === 'dti') {
+        $isHodPractical = ($selected_sub_type === 'lab' || $selected_sub_type === 'dti' || in_array($selected_sub_type, ['skill', 'skill enhancement', 'skill oriented course'], true));
+        if ($isHodPractical) {
             if ($selected_assessment_number == '2') {
                 $selected_assessment_number = $isCiaEnabled ? '1' : ($isSeeEnabled ? 'SEE' : null);
             }
@@ -271,8 +272,8 @@ require_once("hodheader.php");
                         <?php
                         $assessments = [];
                         if ($isCiaEnabled) {
-                            if ($selected_sub_type === 'lab' || $selected_sub_type === 'dti') {
-                                $assessments[1] = "Lab CIA";
+                            if ($isHodPractical) {
+                                $assessments[1] = ($selected_sub_type === 'lab') ? "Lab CIA" : "Continuous CIA";
                             } else {
                                 $assessments[1] = "CIA 1";
                                 $assessments[2] = "CIA 2";

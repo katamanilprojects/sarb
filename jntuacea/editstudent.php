@@ -33,8 +33,9 @@ if (!empty($_POST['secretcode']) && $_POST['secretcode'] == $_SESSION['secretcod
     $email = trim($_POST['email']);
     $mobile = trim($_POST['mobile']);
     $date_of_joining = !empty($_POST['date_of_joining']) ? trim($_POST['date_of_joining']) : null;
+    $date_of_ending = !empty($_POST['date_of_ending']) ? trim($_POST['date_of_ending']) : null;
 
-    $result = $obj->updateStudentDetails($student_id, $name, $roll_number, $email, $mobile, $date_of_joining);
+    $result = $obj->updateStudentDetails($student_id, $name, $roll_number, $email, $mobile, $date_of_joining, $date_of_ending);
 
     if ($result['status'] == 1) {
         $msg = "Student details updated successfully.";
@@ -83,6 +84,11 @@ $_SESSION['secretcode'] = bin2hex(random_bytes(32));
                 <div class="mb-3">
                     <label for="date_of_joining" class="form-label fw-bold">Date of Joining (Optional):</label>
                     <input type="date" name="date_of_joining" id="date_of_joining" class="form-control" value="<?= htmlspecialchars($student['date_of_joining'] ?? '') ?>">
+                </div>
+                <div class="mb-3">
+                    <label for="date_of_ending" class="form-label fw-bold">Date of Ending / Exit (Optional):</label>
+                    <input type="date" name="date_of_ending" id="date_of_ending" class="form-control" value="<?= htmlspecialchars($student['date_of_ending'] ?? '') ?>">
+                    <small class="text-muted">Standard semester end date or earlier if student withdrew / exited mid-semester.</small>
                 </div>
 
                 <input type="hidden" name="secretcode" value="<?= $_SESSION['secretcode'] ?>">

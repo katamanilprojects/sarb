@@ -291,9 +291,13 @@ $subjectPercentage = ($totalConducted > 0) ? round(($totalPresent / $totalConduc
                     $ciaResult = $ciaReport['values'][$ciaSubject][$ciaStudent] ?? ['final' => null, 'reason' => 'No finalized assessment records.'];
                     $ciaEvidence = $ciaReport['evidence'][$ciaSubject][$ciaStudent] ?? [];
                     $ciaPg = ($ciaReport['subjects'][0]['program_level'] ?? '') === 'PG';
+                    $subType = strtolower(trim($ciaReport['subjects'][0]['sub_type'] ?? ''));
+                    $ciaPolicy = $ciaReport['policies'][$ciaSubject] ?? null;
+                    $isSec = in_array($subType, ['skill', 'skill enhancement', 'skill oriented course'], true) || (($ciaPolicy['kind'] ?? '') === 'UG_SEC');
                 } catch (Throwable $e) {
                     $ciaResult = ['final' => null, 'reason' => $e->getMessage()];
                     $ciaEvidence = [];
+                    $isSec = false;
                 }
                 $ciaEscape = static fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
             ?>
@@ -305,24 +309,35 @@ $subjectPercentage = ($totalConducted > 0) ? round(($totalPresent / $totalConduc
                             </tr>
                         </thead>
                         <tbody>
-                            <?php foreach ($ciaEvidence as $ciaRow): ?>
+                            <?php if ($isSec): ?>
                                 <tr>
-                                    <td><?= $ciaEscape($ciaPg ? \College\PgCiaService::label((int)$ciaRow['assessment_number']) : 'Assessment ' . $ciaRow['assessment_number']) ?></td>
-                                    <td>
-                                        <?php $ciaParts = [];
-                                        foreach (['subjective_marks' => 'Subjective', 'objective_marks' => 'Objective', 'assignment_marks' => 'Assignment', 'day_to_day_marks' => 'Day to day', 'internal_test_marks' => 'Internal test', 'component1_marks' => 'Component 1', 'component2_marks' => 'Component 2', 'marks' => 'Marks'] as $ciaField => $ciaLabel) {
-                                            if (array_key_exists($ciaField, $ciaRow)) {
-                                                $ciaParts[] = $ciaLabel . ': ' . $ciaRow[$ciaField];
-                                            }
-                                        } ?>
-                                        <?= $ciaEscape(implode('; ', $ciaParts)) ?></td>
+                                    <td>Continuous Evaluation (Max 30)</td>
+                                    <td><strong><?= $ciaEscape($ciaResult['final'] ?? ($ciaEvidence[0]['day_to_day_marks'] ?? '—')) ?></strong></td>
                                 </tr>
-                            <?php endforeach; ?>
-                            <?php if ($ciaResult['final'] !== null): ?>
                                 <tr>
                                     <th>Final CIA</th>
-                                    <td><?= $ciaEscape($ciaResult['final']) ?></td>
+                                    <td><strong class="text-primary"><?= $ciaEscape($ciaResult['final'] ?? ($ciaEvidence[0]['day_to_day_marks'] ?? '—')) ?></strong></td>
                                 </tr>
+                            <?php else: ?>
+                                <?php foreach ($ciaEvidence as $ciaRow): ?>
+                                    <tr>
+                                        <td><?= $ciaEscape($ciaPg ? \College\PgCiaService::label((int)$ciaRow['assessment_number']) : 'Assessment ' . $ciaRow['assessment_number']) ?></td>
+                                        <td>
+                                            <?php $ciaParts = [];
+                                            foreach (['subjective_marks' => 'Subjective', 'objective_marks' => 'Objective', 'assignment_marks' => 'Assignment', 'day_to_day_marks' => 'Day to day', 'internal_test_marks' => 'Internal test', 'component1_marks' => 'Component 1', 'component2_marks' => 'Component 2', 'marks' => 'Marks'] as $ciaField => $ciaLabel) {
+                                                if (array_key_exists($ciaField, $ciaRow)) {
+                                                    $ciaParts[] = $ciaLabel . ': ' . $ciaRow[$ciaField];
+                                                }
+                                            } ?>
+                                            <?= $ciaEscape(implode('; ', $ciaParts)) ?></td>
+                                    </tr>
+                                <?php endforeach; ?>
+                                <?php if ($ciaResult['final'] !== null): ?>
+                                    <tr>
+                                        <th>Final CIA</th>
+                                        <td><?= $ciaEscape($ciaResult['final']) ?></td>
+                                    </tr>
+                                <?php endif; ?>
                             <?php endif; ?>
                         </tbody>
                     </table>
