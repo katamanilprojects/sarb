@@ -8,7 +8,9 @@ if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'superadmin') {
 }
 
 require_once("superadmin.class.php");
+require_once(__DIR__ . "/services/BatchOBEService.php");
 $superadmin = new SuperAdmin();
+$batchService = \Services\BatchOBEService::getInstance();
 
 $page_title = "Manage Program Classes";
 
@@ -36,6 +38,25 @@ $programRows = $programs['data'] ?? [];
 $regulations = $superadmin->getAllRegulations()['data'] ?? [];
 $timingTemplates = $superadmin->getAllTimingTemplates();
 $timingTemplateRows = $timingTemplates['data'] ?? $timingTemplates ?? [];
+$allSpecBatches = $batchService->getBatches();
+
+$batchCohortOptions = [];
+foreach ($allSpecBatches as $sb) {
+    $key = (int)$sb['program_id'] . '|' . ($sb['batch_name'] ?? '');
+    if (!isset($batchCohortOptions[$key])) {
+        $batchCohortOptions[$key] = [
+            'program_id' => (int)$sb['program_id'],
+            'prog_shortname' => $sb['prog_shortname'] ?? '',
+            'batch_name' => $sb['batch_name'] ?? '',
+            'regulation_id' => (int)$sb['regulation_id'],
+            'regulation' => $sb['regulation'] ?? '',
+            'spec_count' => 0,
+            'sections_count' => 0,
+        ];
+    }
+    $batchCohortOptions[$key]['spec_count']++;
+    $batchCohortOptions[$key]['sections_count'] += max(1, count($sb['sections'] ?? []));
+}
 
 $programMap = [];
 foreach ($programRows as $prog) {
@@ -120,6 +141,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $postEndDate = $_POST['end_date'] ?? '';
     $postTimingId = !empty($_POST['timing_id']) ? (int)$_POST['timing_id'] : 0;
     $postRegId = !empty($_POST['reg_id']) ? (int)$_POST['reg_id'] : 0;
+    $postBatchName = trim($_POST['batch_name'] ?? '');
     $postStatus = isset($_POST['status']) ? (int)$_POST['status'] : 1;
     $postScheduleFromDate = $_POST['schedule_from_date'] ?? '';
 
@@ -191,6 +213,58 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $editMode = true;
             }
         }
+    } elseif (!empty($_POST['sync_missing_sections'])) {
+        if (empty($postAcadYear) || empty($postYearSem) || empty($postProgId) || empty($postBatchName)) {
+            $errmsg = 'Please select a Batch Cohort to sync missing sections.';
+            $editMode = true;
+        } else {
+            $firstExisting = $existingGroupRows[0] ?? null;
+            $syncStart = $postStartDate ?: ($firstExisting['start_date'] ?? '');
+            $syncEnd = $postEndDate ?: ($firstExisting['end_date'] ?? '');
+            $syncTiming = $postTimingId ?: (int)($firstExisting['timing_id'] ?? 0);
+            $syncReg = $postRegId ?: (int)($firstExisting['reg_id'] ?? 0);
+
+            $existingPairs = [];
+            foreach ($existingGroupRows as $er) {
+                $existingPairs[(int)$er['spec_id'] . '|' . strtoupper(trim($er['section'] ?? ''))] = true;
+            }
+
+            $cohortBatches = array_filter($allSpecBatches, static function ($b) use ($postProgId, $postBatchName) {
+                return (int)$b['program_id'] === $postProgId && ($b['batch_name'] ?? '') === $postBatchName;
+            });
+
+            $addedCount = 0;
+            foreach ($cohortBatches as $cb) {
+                $secs = !empty($cb['sections']) ? $cb['sections'] : [''];
+                foreach ($secs as $sec) {
+                    $secNorm = strtoupper(trim((string)$sec));
+                    $pairKey = (int)$cb['spec_id'] . '|' . $secNorm;
+                    if (isset($existingPairs[$pairKey])) {
+                        continue;
+                    }
+                    $data = [
+                        'acad_year' => $postAcadYear,
+                        'classname' => $superadmin->generateClassName($cb['spec_shortname'] ?? 'Class', $postYearSem, $secNorm),
+                        'yearsem' => $postYearSem,
+                        'section' => $secNorm,
+                        'spec_id' => (int)$cb['spec_id'],
+                        'start_date' => $syncStart,
+                        'end_date' => $syncEnd,
+                        'timing_id' => $syncTiming,
+                        'reg_id' => $syncReg ?: (int)$cb['regulation_id'],
+                        'batch_id' => (int)$cb['id'],
+                        'status' => $postStatus,
+                    ];
+                    $res = $superadmin->addOrUpdateClass($data);
+                    if (!empty($res['status'])) {
+                        $addedCount++;
+                    }
+                }
+            }
+            $url = 'superadminprogramclasses.php?edit=1&prog_id=' . $postProgId . '&acad_year=' . urlencode($postAcadYear) . '&yearsem=' . urlencode($postYearSem) . '&msg=' . urlencode("Synced $addedCount missing section class(es) from batch $postBatchName.");
+            header('Location: ' . $url);
+            exit();
+        }
     } elseif (isset($_POST['class_group'])) {
         if (empty($postAcadYear) || empty($postYearSem) || empty($postProgId) || empty($postTimingId) || empty($postRegId)) {
             $errmsg = 'Please fill all required fields.';
@@ -203,6 +277,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'end_date' => $postEndDate,
                     'timing_id' => $postTimingId,
                     'reg_id' => $postRegId,
+                    'batch_name' => $postBatchName,
                     'status' => $postStatus
                 ]);
                 if (!empty($result['status'])) {
@@ -221,39 +296,80 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $errmsg = 'Classes are already present for the selected program and year-sem.';
                 $editMode = true;
             } else {
-                $dept = 0;
-                $specializations = $superadmin->getSpecializationsByProgramID($postProgId, $dept);
-                $specRows = $specializations['data'] ?? [];
-                if (empty($specRows)) {
-                    $errmsg = 'No specializations found for the selected program.';
-                    $editMode = true;
-                } else {
+                $cohortBatches = [];
+                if ($postBatchName !== '') {
+                    $cohortBatches = array_values(array_filter($allSpecBatches, static function ($b) use ($postProgId, $postBatchName) {
+                        return (int)$b['program_id'] === $postProgId && ($b['batch_name'] ?? '') === $postBatchName;
+                    }));
+                }
+
+                if (!empty($cohortBatches)) {
                     $result = ['status' => 0];
-                    foreach ($specRows as $spec) {
-                        $data = [
-                            'acad_year' => $postAcadYear,
-                            'classname' => $superadmin->generateClassName($spec['spec_shortname'] ?? 'Class', $postYearSem),
-                            'yearsem' => $postYearSem,
-                            'section' => '',
-                            'spec_id' => $spec['id'],
-                            'start_date' => $postStartDate,
-                            'end_date' => $postEndDate,
-                            'timing_id' => $postTimingId,
-                            'reg_id' => $postRegId,
-                            'status' => $postStatus,
-                        ];
-                        $result = $superadmin->addOrUpdateClass($data);
-                        if (empty($result['status'])) {
-                            break;
+                    foreach ($cohortBatches as $cb) {
+                        $secs = !empty($cb['sections']) ? $cb['sections'] : [''];
+                        foreach ($secs as $sec) {
+                            $secNorm = strtoupper(trim((string)$sec));
+                            $data = [
+                                'acad_year' => $postAcadYear,
+                                'classname' => $superadmin->generateClassName($cb['spec_shortname'] ?? 'Class', $postYearSem, $secNorm),
+                                'yearsem' => $postYearSem,
+                                'section' => $secNorm,
+                                'spec_id' => (int)$cb['spec_id'],
+                                'start_date' => $postStartDate,
+                                'end_date' => $postEndDate,
+                                'timing_id' => $postTimingId,
+                                'reg_id' => $postRegId,
+                                'batch_id' => (int)$cb['id'],
+                                'status' => $postStatus,
+                            ];
+                            $result = $superadmin->addOrUpdateClass($data);
+                            if (empty($result['status'])) {
+                                break 2;
+                            }
                         }
                     }
                     if (!empty($result['status'])) {
-                        $url = 'superadminprogramclasses.php?edit=1&prog_id=' . $postProgId . '&acad_year=' . urlencode($postAcadYear) . '&yearsem=' . urlencode($postYearSem) . '&msg=' . urlencode('Classes added successfully for all specializations in the program.');
+                        $url = 'superadminprogramclasses.php?edit=1&prog_id=' . $postProgId . '&acad_year=' . urlencode($postAcadYear) . '&yearsem=' . urlencode($postYearSem) . '&msg=' . urlencode("Classes added successfully for batch cohort $postBatchName (all configured specializations & sections).");
                         header('Location: ' . $url);
                         exit();
                     }
                     $errmsg = $result['error'] ?? 'Failed to add class group.';
                     $editMode = true;
+                } else {
+                    $dept = 0;
+                    $specializations = $superadmin->getSpecializationsByProgramID($postProgId, $dept);
+                    $specRows = $specializations['data'] ?? [];
+                    if (empty($specRows)) {
+                        $errmsg = 'No specializations found for the selected program.';
+                        $editMode = true;
+                    } else {
+                        $result = ['status' => 0];
+                        foreach ($specRows as $spec) {
+                            $data = [
+                                'acad_year' => $postAcadYear,
+                                'classname' => $superadmin->generateClassName($spec['spec_shortname'] ?? 'Class', $postYearSem),
+                                'yearsem' => $postYearSem,
+                                'section' => '',
+                                'spec_id' => $spec['id'],
+                                'start_date' => $postStartDate,
+                                'end_date' => $postEndDate,
+                                'timing_id' => $postTimingId,
+                                'reg_id' => $postRegId,
+                                'status' => $postStatus,
+                            ];
+                            $result = $superadmin->addOrUpdateClass($data);
+                            if (empty($result['status'])) {
+                                break;
+                            }
+                        }
+                        if (!empty($result['status'])) {
+                            $url = 'superadminprogramclasses.php?edit=1&prog_id=' . $postProgId . '&acad_year=' . urlencode($postAcadYear) . '&yearsem=' . urlencode($postYearSem) . '&msg=' . urlencode('Classes added successfully for all specializations in the program.');
+                            header('Location: ' . $url);
+                            exit();
+                        }
+                        $errmsg = $result['error'] ?? 'Failed to add class group.';
+                        $editMode = true;
+                    }
                 }
             }
         }
@@ -310,10 +426,36 @@ require_once("superadminheader.php");
                         <form action="superadminprogramclasses.php" method="post" class="row g-3">
                             <div class="col-md-4">
                                 <label for="prog_id" class="form-label">Program</label>
-                                <select name="prog_id" id="prog_id" class="form-select" required>
+                                <select name="prog_id" id="prog_id" class="form-select" required onchange="filterBatchCohorts()">
                                     <option value="">Select Program</option>
                                     <?php foreach ($programRows as $prog): ?>
                                         <option value="<?= (int)$prog['id']; ?>" <?= (!empty($selectedProgId) && (int)$selectedProgId === (int)$prog['id']) ? 'selected' : ''; ?>><?= htmlspecialchars($prog['prog_shortname']); ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label for="batch_name" class="form-label">Batch Cohort <small class="text-muted">(Drives Specializations &amp; Sections)</small></label>
+                                <?php
+                                $detectedBatchName = '';
+                                if (!empty($editSummary['classes'][0]['batch_id'])) {
+                                    $firstBid = (int)$editSummary['classes'][0]['batch_id'];
+                                    foreach ($allSpecBatches as $sb) {
+                                        if ((int)$sb['id'] === $firstBid) {
+                                            $detectedBatchName = $sb['batch_name'];
+                                            break;
+                                        }
+                                    }
+                                }
+                                ?>
+                                <select name="batch_name" id="batch_name" class="form-select" onchange="onBatchCohortChange()">
+                                    <option value="">-- Legacy (All Active Specializations, Regular Only) --</option>
+                                    <?php foreach ($batchCohortOptions as $bco): ?>
+                                        <option value="<?= htmlspecialchars($bco['batch_name']); ?>"
+                                                data-prog-id="<?= (int)$bco['program_id']; ?>"
+                                                data-reg-id="<?= (int)$bco['regulation_id']; ?>"
+                                                <?= ($detectedBatchName !== '' && $detectedBatchName === $bco['batch_name'] && (int)$selectedProgId === (int)$bco['program_id']) ? 'selected' : ''; ?>>
+                                            <?= htmlspecialchars($bco['prog_shortname'] . ' | ' . $bco['batch_name'] . ' (' . $bco['regulation'] . ' - ' . $bco['sections_count'] . ' sections)'); ?>
+                                        </option>
                                     <?php endforeach; ?>
                                 </select>
                             </div>
@@ -368,10 +510,15 @@ require_once("superadminheader.php");
                                     <option value="0" <?= (isset($editSummary['status']) && (int)$editSummary['status'] === 0) ? 'selected' : ''; ?>>Inactive</option>
                                 </select>
                             </div>
-                            <div class="col-12 d-flex gap-2">
+                            <div class="col-12 d-flex flex-wrap gap-2">
                                 <input type="hidden" name="class_group" id="class_group" value="<?= !empty($editSummary) ? 'update' : 'add'; ?>">
                                 <button type="button" class="btn btn-outline-danger" id="cancelClassBtn">Cancel</button>
                                 <button type="submit" class="btn btn-primary">Save Class Group</button>
+                                <?php if (!empty($editSummary)): ?>
+                                    <button type="submit" name="sync_missing_sections" value="1" class="btn btn-outline-success ms-auto" title="Create any missing specialization/section classes (e.g. SS) configured on the selected Batch Cohort">
+                                        <i class="bi bi-arrow-repeat me-1"></i> Sync Missing Batch Sections
+                                    </button>
+                                <?php endif; ?>
                             </div>
                         </form>
                     </div>
@@ -540,7 +687,7 @@ if (window.location.search.includes('edit=new') && editForm) {
     if (addClassBtn) {
         addClassBtn.style.display = 'none';
     }
-    const ids = ['prog_id','acad_year','yearsem','start_date','end_date','timing_id','reg_id','status','class_group'];
+    const ids = ['prog_id','batch_name','acad_year','yearsem','start_date','end_date','timing_id','reg_id','status','class_group'];
     ids.forEach(function(id) {
         const el = document.getElementById(id);
         if (!el) return;
@@ -549,6 +696,35 @@ if (window.location.search.includes('edit=new') && editForm) {
         else el.value = '';
     });
 }
+
+function filterBatchCohorts() {
+    const progSel = document.getElementById('prog_id');
+    const batchSel = document.getElementById('batch_name');
+    if (!progSel || !batchSel) return;
+    const pid = progSel.value;
+    Array.from(batchSel.options).forEach(opt => {
+        if (!opt.value) {
+            opt.hidden = false;
+            return;
+        }
+        const match = (!pid || opt.dataset.progId === pid);
+        opt.hidden = !match;
+        if (!match && opt.selected) {
+            batchSel.value = '';
+        }
+    });
+}
+
+function onBatchCohortChange() {
+    const batchSel = document.getElementById('batch_name');
+    const regSel = document.getElementById('reg_id');
+    if (!batchSel || !regSel) return;
+    const opt = batchSel.options[batchSel.selectedIndex];
+    if (opt && opt.dataset && opt.dataset.regId) {
+        regSel.value = opt.dataset.regId;
+    }
+}
+filterBatchCohorts();
 </script>
 
 <?php require_once("footer.php"); ?>

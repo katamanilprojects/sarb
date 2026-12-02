@@ -41,17 +41,19 @@ class BatchOBEService extends \DBCredentials
     // ==========================================
 
     /**
-     * Get all student cohorts/batches with optional program filter.
+     * Get all student cohorts/batches with optional program / specialization filter.
      */
-    public function getBatches(?int $programId = null, bool $activeOnly = false): array
+    public function getBatches(?int $programId = null, bool $activeOnly = false, ?int $specId = null): array
     {
-        $sql = "SELECT b.id, b.program_id, b.regulation_id, b.batch_name, 
+        $sql = "SELECT b.id, b.program_id, b.spec_id, b.regulation_id, b.batch_name, 
                        b.admission_year, b.graduation_year, b.is_active, b.created_at,
                        p.program_code, p.prog_shortname, p.prog_fullname,
+                       s.spec_code, s.spec_shortname, s.spec_fullname, s.dept_id,
                        r.regulation,
                        (SELECT COUNT(*) FROM classes c WHERE c.batch_id = b.id) AS classes_count
                 FROM student_batches b
                 LEFT JOIN programs p ON b.program_id = p.id
+                LEFT JOIN specialization s ON b.spec_id = s.id
                 LEFT JOIN regulations r ON b.regulation_id = r.id
                 WHERE 1=1";
         
@@ -64,11 +66,17 @@ class BatchOBEService extends \DBCredentials
             $types .= "i";
         }
 
+        if ($specId !== null && $specId > 0) {
+            $sql .= " AND b.spec_id = ?";
+            $params[] = $specId;
+            $types .= "i";
+        }
+
         if ($activeOnly) {
             $sql .= " AND b.is_active = 1";
         }
 
-        $sql .= " ORDER BY b.admission_year DESC, b.id DESC";
+        $sql .= " ORDER BY b.admission_year DESC, p.id ASC, s.spec_code ASC, b.id DESC";
 
         $stmt = $this->conn->prepare($sql);
         if (!empty($params)) {
@@ -78,9 +86,41 @@ class BatchOBEService extends \DBCredentials
         $res = $stmt->get_result();
 
         $batches = [];
+        $batchIds = [];
         while ($row = $res->fetch_assoc()) {
+            $row['sections'] = [];
+            $row['sections_label'] = '';
             $batches[] = $row;
+            $batchIds[] = (int)$row['id'];
         }
+
+        if (!empty($batchIds)) {
+            $in = implode(',', array_fill(0, count($batchIds), '?'));
+            $secStmt = $this->conn->prepare("
+                SELECT batch_id, section
+                FROM student_batch_sections
+                WHERE batch_id IN ($in) AND is_active = 1
+                ORDER BY (section = '') DESC, section ASC
+            ");
+            $secTypes = str_repeat('i', count($batchIds));
+            $secStmt->bind_param($secTypes, ...$batchIds);
+            $secStmt->execute();
+            $secRes = $secStmt->get_result();
+            $secMap = [];
+            while ($sr = $secRes->fetch_assoc()) {
+                $secMap[(int)$sr['batch_id']][] = $sr['section'];
+            }
+            $secStmt->close();
+
+            foreach ($batches as &$b) {
+                $secs = $secMap[(int)$b['id']] ?? [];
+                $b['sections'] = $secs;
+                $labels = array_map(static fn($s) => ($s === '') ? 'Regular' : $s, $secs);
+                $b['sections_label'] = implode(', ', $labels);
+            }
+            unset($b);
+        }
+
         return $batches;
     }
 
@@ -90,23 +130,122 @@ class BatchOBEService extends \DBCredentials
     public function getBatchById(int $batchId): ?array
     {
         $stmt = $this->conn->prepare("
-            SELECT b.*, p.prog_shortname, p.prog_fullname, r.regulation 
+            SELECT b.*, p.prog_shortname, p.prog_fullname,
+                   s.spec_code, s.spec_shortname, s.spec_fullname, s.dept_id,
+                   r.regulation 
             FROM student_batches b
             LEFT JOIN programs p ON b.program_id = p.id
+            LEFT JOIN specialization s ON b.spec_id = s.id
             LEFT JOIN regulations r ON b.regulation_id = r.id
             WHERE b.id = ? LIMIT 1
         ");
         $stmt->bind_param("i", $batchId);
         $stmt->execute();
         $res = $stmt->get_result();
-        return $res->fetch_assoc() ?: null;
+        $row = $res->fetch_assoc() ?: null;
+        if ($row) {
+            $row['sections'] = $this->getBatchSections($batchId);
+        }
+        return $row;
     }
 
     /**
-     * Create a new student batch cohort.
+     * Get configured active sections for a batch.
+     */
+    public function getBatchSections(int $batchId): array
+    {
+        if ($batchId <= 0) {
+            return [];
+        }
+        $stmt = $this->conn->prepare("
+            SELECT section
+            FROM student_batch_sections
+            WHERE batch_id = ? AND is_active = 1
+            ORDER BY (section = '') DESC, section ASC
+        ");
+        $stmt->bind_param("i", $batchId);
+        $stmt->execute();
+        $res = $stmt->get_result();
+        $sections = [];
+        while ($r = $res->fetch_assoc()) {
+            $sections[] = $r['section'];
+        }
+        $stmt->close();
+        return $sections;
+    }
+
+    /**
+     * Replace/sync configured sections for a batch.
+     */
+    public function saveBatchSections(int $batchId, array $sections, int $userId): array
+    {
+        if ($batchId <= 0) {
+            return ['status' => 0, 'err' => 'Invalid batch ID.'];
+        }
+
+        $clean = [];
+        foreach ($sections as $sec) {
+            $s = strtoupper(trim((string)$sec));
+            if ($s === 'REGULAR' || $s === 'DEFAULT') {
+                $s = '';
+            }
+            if (strlen($s) > 10) {
+                $s = substr($s, 0, 10);
+            }
+            $clean[$s] = true;
+        }
+        $uniqueSections = array_keys($clean);
+        if (empty($uniqueSections)) {
+            $uniqueSections = [''];
+        }
+
+        $this->conn->begin_transaction();
+        try {
+            $del = $this->conn->prepare("DELETE FROM student_batch_sections WHERE batch_id = ?");
+            $del->bind_param("i", $batchId);
+            $del->execute();
+            $del->close();
+
+            $ins = $this->conn->prepare("INSERT INTO student_batch_sections (batch_id, section, is_active) VALUES (?, ?, 1)");
+            foreach ($uniqueSections as $sec) {
+                $ins->bind_param("is", $batchId, $sec);
+                $ins->execute();
+            }
+            $ins->close();
+
+            $this->conn->commit();
+            $label = implode(', ', array_map(static fn($s) => $s === '' ? 'Regular' : $s, $uniqueSections));
+            $this->dbActivityLog($userId, "SAVE_BATCH_SECTIONS", "Updated sections for batch ID $batchId: $label", "superadmin", "BATCH", (string)$batchId);
+            return ['status' => 1, 'sections' => $uniqueSections, 'msg' => 'Batch sections saved.'];
+        } catch (\Throwable $e) {
+            $this->conn->rollback();
+            return ['status' => 0, 'err' => 'Failed to save batch sections: ' . $e->getMessage()];
+        }
+    }
+
+    /**
+     * Parse section string / checkboxes into a normalized array of section codes.
+     */
+    public static function parseSectionsInput($rawSections, string $extraCsv = ''): array
+    {
+        $list = is_array($rawSections) ? $rawSections : [];
+        if (trim($extraCsv) !== '') {
+            foreach (explode(',', $extraCsv) as $part) {
+                $p = trim($part);
+                if ($p !== '') {
+                    $list[] = $p;
+                }
+            }
+        }
+        return $list;
+    }
+
+    /**
+     * Create a new specialization-level student batch cohort.
      */
     public function createBatch(array $data, int $userId): array
     {
+        $specId = (int)($data['spec_id'] ?? 0);
         $programId = (int)($data['program_id'] ?? 0);
         $regulationId = (int)($data['regulation_id'] ?? 0);
         $batchName = trim($data['batch_name'] ?? '');
@@ -114,8 +253,20 @@ class BatchOBEService extends \DBCredentials
         $graduationYear = (int)($data['graduation_year'] ?? 0);
         $isActive = isset($data['is_active']) ? (int)$data['is_active'] : 1;
 
-        if ($programId <= 0 || $regulationId <= 0 || empty($batchName) || $admissionYear <= 0 || $graduationYear <= 0) {
-            return ['status' => 0, 'err' => 'All batch parameters (Program, Regulation, Batch Name, Admission Year, Graduation Year) are required.'];
+        if ($specId > 0) {
+            $spStmt = $this->conn->prepare("SELECT prog_id FROM specialization WHERE id = ? LIMIT 1");
+            $spStmt->bind_param("i", $specId);
+            $spStmt->execute();
+            $spRow = $spStmt->get_result()->fetch_assoc();
+            $spStmt->close();
+            if (!$spRow) {
+                return ['status' => 0, 'err' => 'Selected specialization was not found.'];
+            }
+            $programId = (int)$spRow['prog_id'];
+        }
+
+        if ($specId <= 0 || $programId <= 0 || $regulationId <= 0 || empty($batchName) || $admissionYear <= 0 || $graduationYear <= 0) {
+            return ['status' => 0, 'err' => 'All batch parameters (Specialization, Regulation, Batch Name, Admission Year, Graduation Year) are required.'];
         }
 
         if ($graduationYear <= $admissionYear) {
@@ -123,15 +274,17 @@ class BatchOBEService extends \DBCredentials
         }
 
         $stmt = $this->conn->prepare("
-            INSERT INTO student_batches (program_id, regulation_id, batch_name, admission_year, graduation_year, is_active)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO student_batches (program_id, spec_id, regulation_id, batch_name, admission_year, graduation_year, is_active)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
         ");
-        $stmt->bind_param("iisiii", $programId, $regulationId, $batchName, $admissionYear, $graduationYear, $isActive);
+        $stmt->bind_param("iiisiii", $programId, $specId, $regulationId, $batchName, $admissionYear, $graduationYear, $isActive);
 
         if ($stmt->execute()) {
             $batchId = $this->conn->insert_id;
-            $this->logs->actLog($userId, "CREATE_BATCH", "Created student batch: $batchName (ID: $batchId)");
-            $this->dbActivityLog($userId, "CREATE_BATCH", "Created student batch: $batchName (ID: $batchId)", "superadmin", "BATCH", (string)$batchId);
+            $sections = self::parseSectionsInput($data['sections'] ?? [], (string)($data['extra_sections'] ?? ''));
+            $this->saveBatchSections($batchId, $sections, $userId);
+            $this->logs->actLog($userId, "CREATE_BATCH", "Created student batch: $batchName (Spec ID: $specId, ID: $batchId)");
+            $this->dbActivityLog($userId, "CREATE_BATCH", "Created student batch: $batchName (Spec ID: $specId, ID: $batchId)", "superadmin", "BATCH", (string)$batchId);
             return ['status' => 1, 'batch_id' => $batchId, 'msg' => 'Student batch created successfully.'];
         }
 
@@ -139,10 +292,11 @@ class BatchOBEService extends \DBCredentials
     }
 
     /**
-     * Update an existing batch.
+     * Update an existing specialization-level batch.
      */
     public function updateBatch(int $batchId, array $data, int $userId): array
     {
+        $specId = (int)($data['spec_id'] ?? 0);
         $programId = (int)($data['program_id'] ?? 0);
         $regulationId = (int)($data['regulation_id'] ?? 0);
         $batchName = trim($data['batch_name'] ?? '');
@@ -150,24 +304,94 @@ class BatchOBEService extends \DBCredentials
         $graduationYear = (int)($data['graduation_year'] ?? 0);
         $isActive = isset($data['is_active']) ? (int)$data['is_active'] : 1;
 
-        if ($batchId <= 0 || $programId <= 0 || $regulationId <= 0 || empty($batchName) || $admissionYear <= 0 || $graduationYear <= 0) {
+        if ($specId > 0) {
+            $spStmt = $this->conn->prepare("SELECT prog_id FROM specialization WHERE id = ? LIMIT 1");
+            $spStmt->bind_param("i", $specId);
+            $spStmt->execute();
+            $spRow = $spStmt->get_result()->fetch_assoc();
+            $spStmt->close();
+            if ($spRow) {
+                $programId = (int)$spRow['prog_id'];
+            }
+        }
+
+        if ($batchId <= 0 || $specId <= 0 || $programId <= 0 || $regulationId <= 0 || empty($batchName) || $admissionYear <= 0 || $graduationYear <= 0) {
             return ['status' => 0, 'err' => 'All batch parameters are required.'];
         }
 
         $stmt = $this->conn->prepare("
             UPDATE student_batches 
-            SET program_id = ?, regulation_id = ?, batch_name = ?, admission_year = ?, graduation_year = ?, is_active = ?
+            SET program_id = ?, spec_id = ?, regulation_id = ?, batch_name = ?, admission_year = ?, graduation_year = ?, is_active = ?
             WHERE id = ?
         ");
-        $stmt->bind_param("iisiiii", $programId, $regulationId, $batchName, $admissionYear, $graduationYear, $isActive, $batchId);
+        $stmt->bind_param("iiisiiii", $programId, $specId, $regulationId, $batchName, $admissionYear, $graduationYear, $isActive, $batchId);
 
         if ($stmt->execute()) {
+            if (array_key_exists('sections', $data) || array_key_exists('extra_sections', $data)) {
+                $sections = self::parseSectionsInput($data['sections'] ?? [], (string)($data['extra_sections'] ?? ''));
+                $this->saveBatchSections($batchId, $sections, $userId);
+            }
             $this->logs->actLog($userId, "UPDATE_BATCH", "Updated student batch ID: $batchId ($batchName)");
             $this->dbActivityLog($userId, "UPDATE_BATCH", "Updated student batch ID: $batchId ($batchName)", "superadmin", "BATCH", (string)$batchId);
             return ['status' => 1, 'msg' => 'Student batch updated successfully.'];
         }
 
         return ['status' => 0, 'err' => $this->conn->error ?: 'Failed to update student batch.'];
+    }
+
+    /**
+     * Bulk create specialization batches + sections for a program cohort.
+     * $specConfigs = [ spec_id => ['sections' => [...], 'extra_sections' => '...'] ]
+     */
+    public function bulkCreateBatchesForProgram(int $programId, int $regulationId, string $batchName, int $admissionYear, int $graduationYear, array $specConfigs, int $userId, int $isActive = 1): array
+    {
+        $batchName = trim($batchName);
+        if ($programId <= 0 || $regulationId <= 0 || empty($batchName) || $admissionYear <= 0 || $graduationYear <= 0) {
+            return ['status' => 0, 'err' => 'Program, Regulation, Batch Name, Admission Year, and Graduation Year are required.'];
+        }
+        if ($graduationYear <= $admissionYear) {
+            return ['status' => 0, 'err' => 'Graduation year must be greater than admission year.'];
+        }
+        if (empty($specConfigs)) {
+            return ['status' => 0, 'err' => 'Please select at least one specialization.'];
+        }
+
+        $created = 0;
+        $skipped = 0;
+        foreach ($specConfigs as $specId => $cfg) {
+            $specId = (int)$specId;
+            if ($specId <= 0) {
+                continue;
+            }
+            $chk = $this->conn->prepare("SELECT id FROM student_batches WHERE spec_id = ? AND batch_name = ? LIMIT 1");
+            $chk->bind_param("is", $specId, $batchName);
+            $chk->execute();
+            $exists = $chk->get_result()->fetch_assoc();
+            $chk->close();
+            if ($exists) {
+                $skipped++;
+                continue;
+            }
+
+            $res = $this->createBatch([
+                'program_id' => $programId,
+                'spec_id' => $specId,
+                'regulation_id' => $regulationId,
+                'batch_name' => $batchName,
+                'admission_year' => $admissionYear,
+                'graduation_year' => $graduationYear,
+                'is_active' => $isActive,
+                'sections' => $cfg['sections'] ?? [],
+                'extra_sections' => $cfg['extra_sections'] ?? '',
+            ], $userId);
+            if ($res['status'] === 1) {
+                $created++;
+            } else {
+                return ['status' => 0, 'err' => $res['err'] ?? 'Bulk batch creation failed.'];
+            }
+        }
+
+        return ['status' => 1, 'created' => $created, 'skipped' => $skipped, 'msg' => "Created $created specialization batch(es)" . ($skipped > 0 ? " ($skipped already existed)." : '.')];
     }
 
     // ==========================================
@@ -324,18 +548,46 @@ class BatchOBEService extends \DBCredentials
     // ==========================================
 
     /**
-     * Get Master PEOs for a department / program.
+     * Get PEOs for a department / program / specialization / batch.
+     * When $batchId is provided and batch-specific PEOs exist, those are returned directly;
+     * otherwise falls back to specialization/department master PEOs.
      */
-    public function getMasterPEOs(int $deptId, ?int $programId = null, ?int $effectiveYear = null): array
+    public function getMasterPEOs(int $deptId, ?int $programId = null, ?int $effectiveYear = null, ?int $specId = null, ?int $batchId = null): array
     {
-        $sql = "SELECT p.*, d.dept_shortname, pr.prog_shortname 
+        if ($batchId !== null && $batchId > 0) {
+            $bStmt = $this->conn->prepare("
+                SELECT p.*, d.dept_shortname, pr.prog_shortname, sp.spec_shortname
                 FROM peos p
                 LEFT JOIN departments d ON p.dept_id = d.id
                 LEFT JOIN programs pr ON p.program_id = pr.id
-                WHERE p.dept_id = ? AND p.is_active = 1";
+                LEFT JOIN specialization sp ON p.spec_id = sp.id
+                WHERE p.batch_id = ? AND p.is_active = 1
+                ORDER BY p.sort_order ASC, p.peo_code ASC
+            ");
+            $bStmt->bind_param("i", $batchId);
+            $bStmt->execute();
+            $bRows = $bStmt->get_result()->fetch_all(MYSQLI_ASSOC);
+            $bStmt->close();
+            if (!empty($bRows)) {
+                return $bRows;
+            }
+        }
+
+        $sql = "SELECT p.*, d.dept_shortname, pr.prog_shortname, sp.spec_shortname 
+                FROM peos p
+                LEFT JOIN departments d ON p.dept_id = d.id
+                LEFT JOIN programs pr ON p.program_id = pr.id
+                LEFT JOIN specialization sp ON p.spec_id = sp.id
+                WHERE p.dept_id = ? AND p.batch_id IS NULL AND p.is_active = 1";
         
         $params = [$deptId];
         $types = "i";
+
+        if ($specId !== null && $specId > 0) {
+            $sql .= " AND (p.spec_id = ? OR p.spec_id IS NULL)";
+            $params[] = $specId;
+            $types .= "i";
+        }
 
         if ($programId !== null && $programId > 0) {
             $sql .= " AND (p.program_id = ? OR p.program_id IS NULL)";
@@ -349,7 +601,7 @@ class BatchOBEService extends \DBCredentials
             $types .= "i";
         }
 
-        $sql .= " ORDER BY p.sort_order ASC, p.peo_code ASC";
+        $sql .= " ORDER BY (p.spec_id IS NULL) ASC, p.sort_order ASC, p.peo_code ASC";
 
         $stmt = $this->conn->prepare($sql);
         $stmt->bind_param($types, ...$params);
@@ -364,15 +616,16 @@ class BatchOBEService extends \DBCredentials
     }
 
     /**
-     * Get inherited PEOs for a specific batch, overlaying any batch-specific target score overrides.
+     * Get inherited or batch-owned PEOs for a specific batch, overlaying any batch-specific target score overrides.
      */
     public function getBatchPEOs(int $batchId, int $deptId): array
     {
         $batch = $this->getBatchById($batchId);
         $progId = $batch ? (int)$batch['program_id'] : null;
+        $specId = ($batch && !empty($batch['spec_id'])) ? (int)$batch['spec_id'] : null;
         $admissionYear = $batch ? (int)$batch['admission_year'] : null;
 
-        $masterPeos = $this->getMasterPEOs($deptId, $progId, $admissionYear);
+        $masterPeos = $this->getMasterPEOs($deptId, $progId, $admissionYear, $specId, $batchId);
         if (empty($masterPeos)) {
             return [];
         }
@@ -395,6 +648,7 @@ class BatchOBEService extends \DBCredentials
             } else {
                 $peo['is_custom_target'] = false;
             }
+            $peo['is_batch_owned'] = (!empty($peo['batch_id']) && (int)$peo['batch_id'] === $batchId);
             $peo['batch_id'] = $batchId;
         }
         unset($peo);
@@ -403,9 +657,9 @@ class BatchOBEService extends \DBCredentials
     }
 
     /**
-     * Add or update Master PEO.
+     * Add or update Master / Batch PEO.
      */
-    public function saveMasterPEO(int $deptId, ?int $programId, string $peoCode, string $title, string $description, float $targetScore, int $sortOrder, ?int $id = null, int $effectiveYear = 2020): array
+    public function saveMasterPEO(int $deptId, ?int $programId, string $peoCode, string $title, string $description, float $targetScore, int $sortOrder, ?int $id = null, int $effectiveYear = 2020, ?int $specId = null, ?int $batchId = null): array
     {
         $peoCode = strtoupper(trim($peoCode));
         $title = trim($title);
@@ -418,19 +672,33 @@ class BatchOBEService extends \DBCredentials
         if ($programId !== null && $programId <= 0) {
             $programId = null;
         }
+        if ($specId !== null && $specId <= 0) {
+            $specId = null;
+        }
+        if ($batchId !== null && $batchId <= 0) {
+            $batchId = null;
+        }
+        if ($batchId !== null) {
+            $b = $this->getBatchById($batchId);
+            if ($b) {
+                $programId = (int)$b['program_id'];
+                $specId = (int)$b['spec_id'];
+                $effectiveYear = (int)$b['admission_year'];
+            }
+        }
 
         if ($id !== null && $id > 0) {
             $stmt = $this->conn->prepare("
                 UPDATE peos 
-                SET peo_code = ?, peo_title = ?, peo_description = ?, target_score = ?, sort_order = ?, program_id = ?, effective_from_year = ?
+                SET peo_code = ?, peo_title = ?, peo_description = ?, target_score = ?, sort_order = ?, program_id = ?, spec_id = ?, batch_id = ?, effective_from_year = ?
                 WHERE id = ? AND dept_id = ?
             ");
-            $stmt->bind_param("sssdiiiii", $peoCode, $title, $description, $targetScore, $sortOrder, $programId, $effectiveYear, $id, $deptId);
+            $stmt->bind_param("sssdiiiiiii", $peoCode, $title, $description, $targetScore, $sortOrder, $programId, $specId, $batchId, $effectiveYear, $id, $deptId);
             $action = "Updated";
         } else {
             $stmt = $this->conn->prepare("
-                INSERT INTO peos (dept_id, program_id, peo_code, peo_title, peo_description, target_score, sort_order, effective_from_year, is_active)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)
+                INSERT INTO peos (dept_id, program_id, spec_id, batch_id, peo_code, peo_title, peo_description, target_score, sort_order, effective_from_year, is_active)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
                 ON DUPLICATE KEY UPDATE 
                     peo_title = VALUES(peo_title),
                     peo_description = VALUES(peo_description),
@@ -438,15 +706,134 @@ class BatchOBEService extends \DBCredentials
                     sort_order = VALUES(sort_order),
                     is_active = 1
             ");
-            $stmt->bind_param("iisssdii", $deptId, $programId, $peoCode, $title, $description, $targetScore, $sortOrder, $effectiveYear);
+            $stmt->bind_param("iiiisssdii", $deptId, $programId, $specId, $batchId, $peoCode, $title, $description, $targetScore, $sortOrder, $effectiveYear);
             $action = "Created";
         }
 
         if ($stmt->execute()) {
-            return ['status' => 1, 'msg' => "Master $action $peoCode successfully."];
+            $scope = $batchId ? "Batch" : "Master";
+            return ['status' => 1, 'msg' => "$scope $action $peoCode successfully."];
         }
 
-        return ['status' => 0, 'err' => $this->conn->error ?: 'Failed to save Master PEO.'];
+        return ['status' => 0, 'err' => $this->conn->error ?: 'Failed to save PEO.'];
+    }
+
+    /**
+     * Clone master/inherited PEOs (and their Mission mappings) directly onto a specific batch.
+     */
+    public function cloneMasterPEOsToBatch(int $batchId, int $userId): array
+    {
+        $batch = $this->getBatchById($batchId);
+        if (!$batch || empty($batch['dept_id'])) {
+            return ['status' => 0, 'err' => 'Batch or department not found.'];
+        }
+        $deptId = (int)$batch['dept_id'];
+        $existingStmt = $this->conn->prepare("SELECT COUNT(*) AS cnt FROM peos WHERE batch_id = ? AND is_active = 1");
+        $existingStmt->bind_param("i", $batchId);
+        $existingStmt->execute();
+        $cnt = (int)($existingStmt->get_result()->fetch_assoc()['cnt'] ?? 0);
+        $existingStmt->close();
+        if ($cnt > 0) {
+            return ['status' => 0, 'err' => 'This batch already has batch-specific PEOs configured.'];
+        }
+
+        $masters = $this->getMasterPEOs($deptId, (int)$batch['program_id'], (int)$batch['admission_year'], (int)$batch['spec_id'], null);
+        if (empty($masters)) {
+            return ['status' => 0, 'err' => 'No master PEOs found to copy for this department/program.'];
+        }
+
+        $copied = 0;
+        foreach ($masters as $m) {
+            $res = $this->saveMasterPEO(
+                $deptId,
+                (int)$batch['program_id'],
+                $m['peo_code'],
+                $m['peo_title'] ?? '',
+                $m['peo_description'],
+                (float)$m['target_score'],
+                (int)$m['sort_order'],
+                null,
+                (int)$batch['admission_year'],
+                (int)$batch['spec_id'],
+                $batchId
+            );
+            if ($res['status'] === 1) {
+                $copied++;
+            }
+        }
+        $this->dbActivityLog($userId, "CLONE_BATCH_PEOS", "Cloned $copied master PEOs to batch ID $batchId", "superadmin", "BATCH", (string)$batchId);
+        return ['status' => 1, 'msg' => "Copied $copied PEO(s) to this batch."];
+    }
+
+    /**
+     * Clone master (specid + reg_id) POs & PSOs directly onto a specific batch.
+     */
+    public function cloneMasterPOsToBatch(int $batchId, int $userId): array
+    {
+        $batch = $this->getBatchById($batchId);
+        if (!$batch || empty($batch['spec_id'])) {
+            return ['status' => 0, 'err' => 'Batch or specialization not found.'];
+        }
+        $specId = (int)$batch['spec_id'];
+        $regId = (int)$batch['regulation_id'];
+
+        $chk = $this->conn->prepare("SELECT COUNT(*) AS cnt FROM po_pso WHERE batch_id = ?");
+        $chk->bind_param("i", $batchId);
+        $chk->execute();
+        $cnt = (int)($chk->get_result()->fetch_assoc()['cnt'] ?? 0);
+        $chk->close();
+        if ($cnt > 0) {
+            return ['status' => 0, 'err' => 'This batch already has batch-specific PO/PSOs configured.'];
+        }
+
+        $srcStmt = $this->conn->prepare("
+            SELECT acad_year, regulation, po_pso, orderid, code, description, reg_id, target_score, effective_from_year
+            FROM po_pso
+            WHERE specid = ? AND reg_id = ? AND batch_id IS NULL
+            ORDER BY effective_from_year DESC, po_pso ASC, orderid ASC
+        ");
+        $srcStmt->bind_param("ii", $specId, $regId);
+        $srcStmt->execute();
+        $rows = $srcStmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        $srcStmt->close();
+        if (empty($rows)) {
+            return ['status' => 0, 'err' => 'No master PO/PSOs found for this specialization and regulation.'];
+        }
+
+        $seen = [];
+        $ins = $this->conn->prepare("
+            INSERT INTO po_pso (acad_year, regulation, specid, batch_id, po_pso, orderid, code, description, reg_id, target_score, effective_from_year)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ");
+        $copied = 0;
+        $admYear = (int)$batch['admission_year'];
+        foreach ($rows as $r) {
+            $key = ($r['po_pso'] ?? '') . '|' . ($r['code'] ?? '');
+            if (isset($seen[$key])) {
+                continue;
+            }
+            $seen[$key] = true;
+            $ins->bind_param(
+                "ssiisissidi",
+                $r['acad_year'],
+                $r['regulation'],
+                $specId,
+                $batchId,
+                $r['po_pso'],
+                $r['orderid'],
+                $r['code'],
+                $r['description'],
+                $regId,
+                $r['target_score'],
+                $admYear
+            );
+            if ($ins->execute()) {
+                $copied++;
+            }
+        }
+        $ins->close();
+        $this->dbActivityLog($userId, "CLONE_BATCH_POS", "Cloned $copied master PO/PSOs to batch ID $batchId", "superadmin", "BATCH", (string)$batchId);
+        return ['status' => 1, 'msg' => "Copied $copied PO/PSO record(s) to this batch."];
     }
 
     /**
@@ -577,18 +964,29 @@ class BatchOBEService extends \DBCredentials
      */
     public function getPoPeoMatrix(int $deptId, ?int $regId = null, ?int $batchId = null): array
     {
+        $specId = null;
         if ($batchId !== null && $batchId > 0) {
             $batch = $this->getBatchById($batchId);
             $regId = $batch ? (int)$batch['regulation_id'] : $regId;
+            $specId = ($batch && !empty($batch['spec_id'])) ? (int)$batch['spec_id'] : null;
             $peos = $this->getBatchPEOs($batchId, $deptId);
         } else {
             $batch = null;
             $peos = $this->getMasterPEOs($deptId);
         }
 
-        // Get PO/PSOs from master po_pso table for this department
+        // Prefer batch-owned PO/PSOs if any exist for this batch
+        $hasBatchPos = false;
+        if ($batchId !== null && $batchId > 0) {
+            $chk = $this->conn->prepare("SELECT COUNT(*) AS cnt FROM po_pso WHERE batch_id = ?");
+            $chk->bind_param("i", $batchId);
+            $chk->execute();
+            $hasBatchPos = ((int)($chk->get_result()->fetch_assoc()['cnt'] ?? 0)) > 0;
+            $chk->close();
+        }
+
         $sql = "
-            SELECT p.id, p.code, p.po_pso, p.orderid, p.description, p.target_score
+            SELECT p.id, p.code, p.po_pso, p.orderid, p.description, p.target_score, p.effective_from_year
             FROM po_pso p
             JOIN specialization s ON p.specid = s.id
             WHERE s.dept_id = ?";
@@ -596,13 +994,25 @@ class BatchOBEService extends \DBCredentials
         $params = [$deptId];
         $types = "i";
 
-        if ($regId !== null && $regId > 0) {
-            $sql .= " AND p.reg_id = ?";
-            $params[] = $regId;
+        if ($hasBatchPos) {
+            $sql .= " AND p.batch_id = ?";
+            $params[] = $batchId;
             $types .= "i";
+        } else {
+            $sql .= " AND p.batch_id IS NULL";
+            if ($specId !== null && $specId > 0) {
+                $sql .= " AND p.specid = ?";
+                $params[] = $specId;
+                $types .= "i";
+            }
+            if ($regId !== null && $regId > 0) {
+                $sql .= " AND p.reg_id = ?";
+                $params[] = $regId;
+                $types .= "i";
+            }
         }
 
-        $sql .= " ORDER BY p.po_pso ASC, p.orderid ASC, p.code ASC";
+        $sql .= " ORDER BY p.effective_from_year DESC, p.po_pso ASC, p.orderid ASC, p.code ASC";
 
         $stmt = $this->conn->prepare($sql);
         $stmt->bind_param($types, ...$params);
@@ -611,10 +1021,21 @@ class BatchOBEService extends \DBCredentials
 
         $pos = [];
         $poIds = [];
+        $seenCodes = [];
         while ($row = $res->fetch_assoc()) {
+            $codeKey = ($row['po_pso'] ?? '') . '|' . ($row['code'] ?? '');
+            if (isset($seenCodes[$codeKey])) {
+                continue;
+            }
+            $seenCodes[$codeKey] = true;
             $pos[] = $row;
             $poIds[] = (int)$row['id'];
         }
+        usort($pos, static function ($a, $b) {
+            return strcmp($a['po_pso'] ?? '', $b['po_pso'] ?? '')
+                ?: ((int)($a['orderid'] ?? 0) <=> (int)($b['orderid'] ?? 0))
+                ?: strcmp($a['code'] ?? '', $b['code'] ?? '');
+        });
 
         $matrix = [];
         if (!empty($poIds) && !empty($peos)) {
@@ -643,9 +1064,9 @@ class BatchOBEService extends \DBCredentials
      * Save Master PO/PSO to PEO mapping matrix.
      * $matrix = [ po_pso_id => [ peo_id => correlation_level (0, 1, 2, 3) ] ]
      */
-    public function savePoPeoMatrix(int $deptId, array $matrix, int $userId, ?int $regId = null): array
+    public function savePoPeoMatrix(int $deptId, array $matrix, int $userId, ?int $regId = null, ?int $batchId = null): array
     {
-        $data = $this->getPoPeoMatrix($deptId, $regId);
+        $data = $this->getPoPeoMatrix($deptId, $regId, $batchId);
         $validPoIds = array_column($data['pos'], 'id');
         $validPeoIds = array_column($data['peos'], 'id');
 
@@ -729,8 +1150,18 @@ class BatchOBEService extends \DBCredentials
         if (!$program) { throw new \InvalidArgumentException('Department and program do not match.'); }
         $deptId = $departmentId;
         $regId = $batch ? (int)$batch['regulation_id'] : null;
+        $specId = ($batch && !empty($batch['spec_id'])) ? (int)$batch['spec_id'] : null;
 
-        // 2. Load POs and PSOs (PO1..PO12, PSO1..PSO3)
+        // 2. Load POs and PSOs (prefer batch-owned PO/PSOs, fallback to spec/dept + reg)
+        $hasBatchPos = false;
+        if ($batchId > 0) {
+            $chkPos = $this->conn->prepare("SELECT COUNT(*) AS cnt FROM po_pso WHERE batch_id = ?");
+            $chkPos->bind_param("i", $batchId);
+            $chkPos->execute();
+            $hasBatchPos = ((int)($chkPos->get_result()->fetch_assoc()['cnt'] ?? 0)) > 0;
+            $chkPos->close();
+        }
+
         $pos = [];
         $sqlPos = "
             SELECT DISTINCT p.id, p.code, p.po_pso, p.orderid, p.description, p.target_score
@@ -741,15 +1172,26 @@ class BatchOBEService extends \DBCredentials
         $paramsPos = [];
         $typesPos = "";
 
-        if ($deptId > 0) {
-            $sqlPos .= " AND (s.dept_id = ? OR p.specid IS NULL)";
-            $paramsPos[] = $deptId;
+        if ($hasBatchPos) {
+            $sqlPos .= " AND p.batch_id = ?";
+            $paramsPos[] = $batchId;
             $typesPos .= "i";
-        }
-        if ($regId !== null && $regId > 0) {
-            $sqlPos .= " AND (p.reg_id = ? OR p.reg_id IS NULL)";
-            $paramsPos[] = $regId;
-            $typesPos .= "i";
+        } else {
+            $sqlPos .= " AND p.batch_id IS NULL";
+            if ($specId !== null && $specId > 0) {
+                $sqlPos .= " AND (p.specid = ? OR p.specid IS NULL)";
+                $paramsPos[] = $specId;
+                $typesPos .= "i";
+            } elseif ($deptId > 0) {
+                $sqlPos .= " AND (s.dept_id = ? OR p.specid IS NULL)";
+                $paramsPos[] = $deptId;
+                $typesPos .= "i";
+            }
+            if ($regId !== null && $regId > 0) {
+                $sqlPos .= " AND (p.reg_id = ? OR p.reg_id IS NULL)";
+                $paramsPos[] = $regId;
+                $typesPos .= "i";
+            }
         }
         $sqlPos .= " ORDER BY p.po_pso ASC, p.orderid ASC, p.code ASC";
 

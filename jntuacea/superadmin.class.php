@@ -266,12 +266,11 @@ class SuperAdmin extends User
 
     public function generateClassName($spec_shortname, $yearsem, $section = '')
     {
-        $base = trim($spec_shortname . ' - ' . $yearsem);
-        $section = trim($section);
+        $section = strtoupper(trim($section));
         if ($section !== '') {
-            return $base . ' - Sec ' . strtoupper($section);
+            return trim($spec_shortname . ' (' . $section . ') - ' . $yearsem);
         }
-        return $base;
+        return trim($spec_shortname . ' - ' . $yearsem);
     }
 
     public function getClassesByProgram()
@@ -571,7 +570,7 @@ class SuperAdmin extends User
     {
         $res = ['status' => 0, 'data' => []];
         try {
-            $stmt = $this->conn->prepare("SELECT c.id, c.classname, c.acad_year, c.yearsem, c.section, c.start_date, c.end_date, c.timing_id, c.reg_id, r.regulation, r.regulation AS reg, c.status, c.spec_id, s.spec_shortname, s.prog_id, p.prog_shortname
+            $stmt = $this->conn->prepare("SELECT c.id, c.classname, c.acad_year, c.yearsem, c.section, c.start_date, c.end_date, c.timing_id, c.reg_id, c.batch_id, r.regulation, r.regulation AS reg, c.status, c.spec_id, s.spec_shortname, s.prog_id, p.prog_shortname
             FROM classes c
             JOIN specialization s ON c.spec_id = s.id
             JOIN programs p ON s.prog_id = p.id
@@ -597,10 +596,11 @@ class SuperAdmin extends User
         $end_date = $data['end_date'];
         $timing_id = $data['timing_id'];
         $reg_id = !empty($data['reg_id']) ? (int)$data['reg_id'] : null;
+        $batch_name = trim($data['batch_name'] ?? '');
         $status = $data['status'];
 
         try {
-            $stmt = $this->conn->prepare("SELECT c.id, c.end_date
+            $stmt = $this->conn->prepare("SELECT c.id, c.end_date, c.spec_id, c.batch_id
                 FROM classes c
                 JOIN specialization s ON c.spec_id = s.id
                 WHERE s.prog_id = ? AND c.acad_year = ? AND c.yearsem = ?");
@@ -610,8 +610,20 @@ class SuperAdmin extends User
             $classData = $result->fetch_all(MYSQLI_ASSOC);
             $stmt->close();
 
+            $batchLookup = [];
+            if ($batch_name !== '') {
+                $bStmt = $this->conn->prepare("SELECT id, spec_id FROM student_batches WHERE program_id = ? AND batch_name = ?");
+                $bStmt->bind_param("is", $prog_id, $batch_name);
+                $bStmt->execute();
+                $bRes = $bStmt->get_result();
+                while ($br = $bRes->fetch_assoc()) {
+                    $batchLookup[(int)$br['spec_id']] = (int)$br['id'];
+                }
+                $bStmt->close();
+            }
+
             $stmt = $this->conn->prepare("UPDATE classes
-                SET acad_year = ?, start_date = ?, end_date = ?, timing_id = ?, reg_id = ?, status = ?
+                SET acad_year = ?, start_date = ?, end_date = ?, timing_id = ?, reg_id = ?, batch_id = ?, status = ?
                 WHERE id = ?");
 
             $updStudents = $this->conn->prepare("UPDATE students 
@@ -621,7 +633,11 @@ class SuperAdmin extends User
             foreach ($classData as $class) {
                 $classId = (int)$class['id'];
                 $old_end = $class['end_date'];
-                $stmt->bind_param("sssiisi", $acad_year_new, $start_date, $end_date, $timing_id, $reg_id, $status, $classId);
+                $specId = (int)$class['spec_id'];
+                $targetBatchId = $batch_name !== '' ? ($batchLookup[$specId] ?? $class['batch_id']) : $class['batch_id'];
+                $targetBatchId = $targetBatchId !== null ? (int)$targetBatchId : null;
+
+                $stmt->bind_param("sssiiiii", $acad_year_new, $start_date, $end_date, $timing_id, $reg_id, $targetBatchId, $status, $classId);
                 $stmt->execute();
 
                 if (!empty($old_end) && $old_end !== $end_date && $updStudents) {

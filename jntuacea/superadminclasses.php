@@ -302,7 +302,7 @@ require_once("superadminheader.php");
                                     <option value="">-- No Batch Assigned --</option>
                                     <?php foreach ($studentBatches as $sb): ?>
                                         <option value="<?= (int)$sb['id']; ?>" <?= $editClass && !empty($editClass['batch_id']) && (int)$editClass['batch_id'] === (int)$sb['id'] ? 'selected' : ''; ?>>
-                                            <?= htmlspecialchars($sb['batch_name'] . ' (' . $sb['prog_shortname'] . ' - ' . $sb['regulation'] . ')'); ?>
+                                            <?= htmlspecialchars($sb['batch_name'] . ' (' . ($sb['spec_shortname'] ?? $sb['prog_shortname']) . ' - ' . $sb['regulation'] . ')'); ?>
                                         </option>
                                     <?php endforeach; ?>
                                 </select>

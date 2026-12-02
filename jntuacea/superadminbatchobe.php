@@ -40,6 +40,9 @@ $selectedBatchId = isset($_GET['batch_id']) ? (int)$_GET['batch_id'] : 0; // 0 =
 $activeTab = $_GET['tab'] ?? 'vision_mission';
 
 $currentBatch = ($selectedBatchId > 0) ? $batchService->getBatchById($selectedBatchId) : null;
+if ($currentBatch && !empty($currentBatch['dept_id']) && !isset($_GET['dept_id'])) {
+    $selectedDeptId = (int)$currentBatch['dept_id'];
+}
 
 $succMsg = '';
 $errMsg = '';
@@ -73,15 +76,33 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             $sort = (int)($_POST['sort_order'] ?? 1);
             $peoId = !empty($_POST['peo_id']) ? (int)$_POST['peo_id'] : null;
             $progId = !empty($_POST['program_id']) ? (int)$_POST['program_id'] : null;
+            $specId = !empty($_POST['spec_id']) ? (int)$_POST['spec_id'] : ($currentBatch && !empty($currentBatch['spec_id']) ? (int)$currentBatch['spec_id'] : null);
+            $peoBatchId = ($selectedBatchId > 0 && ($_POST['peo_scope'] ?? '') === 'batch') ? $selectedBatchId : null;
             $effectiveYear = (int)($_POST['effective_from_year'] ?? 2020);
 
-            $res = $batchService->saveMasterPEO($selectedDeptId, $progId, $peoCode, $title, $desc, $target, $sort, $peoId, $effectiveYear);
+            $res = $batchService->saveMasterPEO($selectedDeptId, $progId, $peoCode, $title, $desc, $target, $sort, $peoId, $effectiveYear, $specId, $peoBatchId);
             if ($res['status'] === 1) {
                 $succMsg = $res['msg'];
             } else {
                 $errMsg = $res['err'];
             }
             $activeTab = 'peos';
+        } elseif ($action === 'clone_peos_to_batch') {
+            $res = $batchService->cloneMasterPEOsToBatch($selectedBatchId, $userId);
+            if ($res['status'] === 1) {
+                $succMsg = $res['msg'];
+            } else {
+                $errMsg = $res['err'];
+            }
+            $activeTab = 'peos';
+        } elseif ($action === 'clone_pos_to_batch') {
+            $res = $batchService->cloneMasterPOsToBatch($selectedBatchId, $userId);
+            if ($res['status'] === 1) {
+                $succMsg = $res['msg'];
+            } else {
+                $errMsg = $res['err'];
+            }
+            $activeTab = 'po_peo';
         } elseif ($action === 'save_batch_peo_target') {
             $peoId = (int)($_POST['peo_id'] ?? 0);
             $target = (float)($_POST['target_score'] ?? 2.00);
@@ -117,7 +138,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         } elseif ($action === 'save_po_peo_matrix') {
             $matrix = $_POST['matrix'] ?? [];
             $regId = $currentBatch ? (int)$currentBatch['regulation_id'] : null;
-            $res = $batchService->savePoPeoMatrix($selectedDeptId, $matrix, $userId, $regId);
+            $res = $batchService->savePoPeoMatrix($selectedDeptId, $matrix, $userId, $regId, $selectedBatchId > 0 ? $selectedBatchId : null);
             if ($res['status'] === 1) {
                 $succMsg = $res['msg'];
             } else {
@@ -207,10 +228,10 @@ if ($selectedBatchId > 0) {
                         <option value="0" <?= ($selectedBatchId === 0) ? 'selected' : ''; ?>>
                             ⭐ Department Master Standards (Stored Once, Inherited by All Batches)
                         </option>
-                        <optgroup label="Student Cohorts / Batches">
+                        <optgroup label="Specialization Cohorts / Batches">
                             <?php foreach ($allBatches as $b): ?>
                                 <option value="<?= (int)$b['id']; ?>" <?= ($selectedBatchId === (int)$b['id']) ? 'selected' : ''; ?>>
-                                    Cohort: <?= htmlspecialchars($b['batch_name'] . ' (' . $b['prog_shortname'] . ' - ' . $b['regulation'] . ')'); ?>
+                                    <?= htmlspecialchars($b['batch_name'] . ' | ' . ($b['spec_shortname'] ?? $b['prog_shortname']) . ' (' . $b['regulation'] . ')'); ?>
                                 </option>
                             <?php endforeach; ?>
                         </optgroup>
@@ -231,12 +252,30 @@ if ($selectedBatchId > 0) {
             <div>
                 <i class="bi bi-link-45deg fs-5 me-1 text-primary"></i>
                 <strong>Viewing Cohort:</strong> <?= htmlspecialchars($currentBatch['batch_name']); ?> 
-                <span class="badge bg-primary ms-1"><?= htmlspecialchars($currentBatch['prog_shortname']); ?></span>
+                <span class="badge bg-primary ms-1"><?= htmlspecialchars($currentBatch['spec_shortname'] ?? $currentBatch['prog_shortname']); ?></span>
                 <span class="badge bg-secondary ms-1"><?= htmlspecialchars($currentBatch['regulation']); ?></span>
                 <span class="badge bg-light text-dark ms-2">Admitted: <?= (int)$currentBatch['admission_year']; ?></span>
-                <span class="ms-2 text-muted small">Inheriting master curriculum standards for this cohort.</span>
+                <?php if (!empty($currentBatch['sections'])): ?>
+                    <span class="badge bg-info-subtle text-info border border-info-subtle ms-1">
+                        Sections: <?= htmlspecialchars(implode(', ', array_map(static fn($s) => $s === '' ? 'Regular' : $s, $currentBatch['sections']))); ?>
+                    </span>
+                <?php endif; ?>
             </div>
-            <div>
+            <div class="d-flex flex-wrap gap-2">
+                <form method="POST" class="d-inline">
+                    <input type="hidden" name="secretcode" value="<?= htmlspecialchars($_SESSION['secretcode']); ?>">
+                    <input type="hidden" name="action" value="clone_peos_to_batch">
+                    <button type="submit" class="btn btn-sm btn-outline-success" title="Copy Master PEOs onto this batch so they are batch-owned">
+                        <i class="bi bi-copy me-1"></i> Copy Master PEOs to Batch
+                    </button>
+                </form>
+                <form method="POST" class="d-inline">
+                    <input type="hidden" name="secretcode" value="<?= htmlspecialchars($_SESSION['secretcode']); ?>">
+                    <input type="hidden" name="action" value="clone_pos_to_batch">
+                    <button type="submit" class="btn btn-sm btn-outline-secondary" title="Copy Master POs & PSOs onto this batch">
+                        <i class="bi bi-copy me-1"></i> Copy Master PO/PSOs to Batch
+                    </button>
+                </form>
                 <a href="?dept_id=<?= $selectedDeptId; ?>&batch_id=0&tab=<?= htmlspecialchars($activeTab); ?>" class="btn btn-sm btn-outline-primary">
                     <i class="bi bi-pencil-square me-1"></i> Edit Department Masters
                 </a>
@@ -1183,8 +1222,9 @@ if ($selectedBatchId > 0) {
         <form method="POST" class="modal-content border-0 shadow">
             <input type="hidden" name="secretcode" value="<?= htmlspecialchars($_SESSION['secretcode']); ?>">
             <input type="hidden" name="action" value="save_peo">
+            <input type="hidden" name="peo_scope" value="<?= $selectedBatchId > 0 ? 'batch' : 'master'; ?>">
             <div class="modal-header bg-primary text-white">
-                <h5 class="modal-title fw-bold"><i class="bi bi-plus-circle me-2"></i> Add Master Program Educational Objective</h5>
+                <h5 class="modal-title fw-bold"><i class="bi bi-plus-circle me-2"></i> <?= $selectedBatchId > 0 ? 'Add Batch PEO' : 'Add Master Program Educational Objective'; ?></h5>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body p-4">

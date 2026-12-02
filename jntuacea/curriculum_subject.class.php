@@ -486,35 +486,16 @@ class CurriculumSubject extends User
                 $acadId = $_SESSION['userid'] ?? ($_SESSION['user_id'] ?? 0);
                 $this->dbActivityLog($acadId, "UPDATE_CURRICULUM_SUBJECT", "Updated curriculum subject ID $id: $subcode ($subFullname)", "academic_section", "CURRICULUM_SUBJECT", (string)$id);
             } else {
-                // Check if already exists for this context
-                $checkSql = "SELECT id FROM curriculum_subjects WHERE reg_id = ? AND spec_id = ? AND yearsem = ? AND subcode = ?";
+                // Check if already exists for this context — do not silently overwrite in Add mode
+                $checkSql = "SELECT id, sub_fullname FROM curriculum_subjects WHERE reg_id = ? AND spec_id = ? AND yearsem = ? AND subcode = ?";
                 $checkStmt = $this->conn->prepare($checkSql);
                 $checkStmt->bind_param("iiss", $regId, $specId, $yearsem, $subcode);
                 $checkStmt->execute();
                 $checkRes = $checkStmt->get_result();
                 if ($existing = $checkRes->fetch_assoc()) {
-                    // Update existing
                     $checkStmt->close();
-                    $existingId = (int)$existing['id'];
-                    $updateSql = "UPDATE curriculum_subjects 
-                                  SET subject_sno = ?, sub_fullname = ?, sub_shortname = ?, sub_type = ?, course_category = ?, 
-                                      lecture_hours = ?, tutorial_hours = ?, pr_hours = ?, practical_hours = ?, credits = ?,
-                                      cie_max_marks = ?, see_max_marks = ?, total_marks = ?, has_see = ?, elective_track = ?, delivery_mode = ?, prerequisites = ?, status = 1
-                                  WHERE id = ?";
-                    $uStmt = $this->conn->prepare($updateSql);
-                    $uStmt->bind_param(
-                        "issssddddddddisssi", 
-                        $subjectSno, $subFullname, $subShortname, $subType, $courseCategory, 
-                        $lectureHours, $tutorialHours, $prHours, $practicalHours, $credits,
-                        $cieMaxMarks, $seeMaxMarks, $totalMarks, $hasSee, $electiveTrack, $deliveryMode, $prerequisites,
-                        $existingId
-                    );
-                    $uStmt->execute();
-                    $uStmt->close();
-                    $res['status'] = 1;
-                    $res['message'] = 'Curriculum subject already existed for this course and was updated successfully.';
-                    $acadId = $_SESSION['userid'] ?? ($_SESSION['user_id'] ?? 0);
-                    $this->dbActivityLog($acadId, "UPDATE_CURRICULUM_SUBJECT", "Updated existing curriculum subject ID $existingId: $subcode ($subFullname)", "academic_section", "CURRICULUM_SUBJECT", (string)$existingId);
+                    $res['error'] = "Subject code '$subcode' already exists for this regulation, specialization, and semester ({$existing['sub_fullname']}). Please click Edit on that subject to update it, or use a distinct Subject Code.";
+                    return $res;
                 } else {
                     $checkStmt->close();
                     // Insert

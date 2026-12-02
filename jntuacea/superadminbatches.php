@@ -29,18 +29,21 @@ require_once __DIR__ . '/superadminmenu.php';
 require_once __DIR__ . '/services/BatchOBEService.php';
 require_once __DIR__ . '/programs.class.php';
 require_once __DIR__ . '/regulations.class.php';
+require_once __DIR__ . '/superadmin.class.php';
 
 $batchService = \Services\BatchOBEService::getInstance();
 $programsObj = new \Programs();
 $regulationsObj = new \Regulations();
+$superadminObj = new \SuperAdmin();
 
 $programs = $programsObj->getAllPrograms()['data'] ?? [];
 $regulations = $regulationsObj->getAllRegulations()['data'] ?? [];
+$specializations = $superadminObj->getActiveSpecializations()['data'] ?? [];
 
 $succMsg = '';
 $errMsg = '';
 
-// Handle Create / Edit POST
+// Handle Create / Edit / Bulk Create POST
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     \FeatureManager::requireWriteAccess('MOD_BATCH_GOVERNANCE');
     $token = $_POST['secretcode'] ?? '';
@@ -65,6 +68,33 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             } else {
                 $errMsg = $res['err'];
             }
+        } elseif ($action === 'bulk_create_batches') {
+            $progId = (int)($_POST['program_id'] ?? 0);
+            $regId = (int)($_POST['regulation_id'] ?? 0);
+            $batchName = trim($_POST['batch_name'] ?? '');
+            $admYear = (int)($_POST['admission_year'] ?? 0);
+            $gradYear = (int)($_POST['graduation_year'] ?? 0);
+            $isActive = isset($_POST['is_active']) ? 1 : 0;
+            $selectedSpecs = $_POST['spec_enabled'] ?? [];
+            $specSections = $_POST['spec_sections'] ?? [];
+            $specExtra = $_POST['spec_extra'] ?? [];
+
+            $specConfigs = [];
+            foreach ($selectedSpecs as $sid => $on) {
+                $sid = (int)$sid;
+                if ($sid > 0) {
+                    $specConfigs[$sid] = [
+                        'sections' => $specSections[$sid] ?? [],
+                        'extra_sections' => $specExtra[$sid] ?? '',
+                    ];
+                }
+            }
+            $res = $batchService->bulkCreateBatchesForProgram($progId, $regId, $batchName, $admYear, $gradYear, $specConfigs, $userId, $isActive);
+            if ($res['status'] === 1) {
+                $succMsg = $res['msg'];
+            } else {
+                $errMsg = $res['err'];
+            }
         }
     }
 }
@@ -73,7 +103,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 $_SESSION['secretcode'] = bin2hex(random_bytes(32));
 
 $selectedProgram = isset($_GET['prog_id']) ? (int)$_GET['prog_id'] : 0;
-$batches = $batchService->getBatches($selectedProgram > 0 ? $selectedProgram : null);
+$selectedSpec = isset($_GET['spec_id']) ? (int)$_GET['spec_id'] : 0;
+$batches = $batchService->getBatches($selectedProgram > 0 ? $selectedProgram : null, false, $selectedSpec > 0 ? $selectedSpec : null);
 ?>
 
 <div class="container my-4">
@@ -91,7 +122,10 @@ $batches = $batchService->getBatches($selectedProgram > 0 ? $selectedProgram : n
                 </div>
                 <div class="mt-2 mt-md-0 d-flex gap-2">
                     <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#createBatchModal">
-                        <i class="bi bi-plus-circle me-1"></i> Add New Batch
+                        <i class="bi bi-plus-circle me-1"></i> Add Batch
+                    </button>
+                    <button class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#bulkBatchModal">
+                        <i class="bi bi-collection me-1"></i> Bulk Create Program Batches
                     </button>
                     <a href="superadminbatchobe.php" class="btn btn-outline-success">
                         <i class="bi bi-diagram-3 me-1"></i> Batch OBE & Attainment
@@ -133,6 +167,17 @@ $batches = $batchService->getBatches($selectedProgram > 0 ? $selectedProgram : n
                     </select>
                 </div>
                 <div class="col-auto">
+                    <select name="spec_id" class="form-select form-select-sm" onchange="this.form.submit()">
+                        <option value="0">All Specializations</option>
+                        <?php foreach ($specializations as $sp): ?>
+                            <?php if ($selectedProgram > 0 && (int)$sp['prog_id'] !== $selectedProgram) continue; ?>
+                            <option value="<?= (int)$sp['id']; ?>" <?= ($selectedSpec === (int)$sp['id']) ? 'selected' : ''; ?>>
+                                <?= htmlspecialchars($sp['spec_shortname']); ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="col-auto">
                     <span class="badge bg-secondary"><?= count($batches); ?> Batches</span>
                 </div>
             </form>
@@ -151,10 +196,11 @@ $batches = $batchService->getBatches($selectedProgram > 0 ? $selectedProgram : n
                         <th class="ps-3">#</th>
                         <th>Batch Name</th>
                         <th>Program</th>
+                        <th>Specialization</th>
                         <th>Regulation</th>
-                        <th>Admission Year</th>
-                        <th>Graduation Year</th>
-                        <th>Classes Mapped</th>
+                        <th>Sections</th>
+                        <th>Years</th>
+                        <th>Classes</th>
                         <th>Status</th>
                         <th class="text-end pe-3">Actions</th>
                     </tr>
@@ -162,7 +208,7 @@ $batches = $batchService->getBatches($selectedProgram > 0 ? $selectedProgram : n
                 <tbody>
                     <?php if (empty($batches)): ?>
                         <tr>
-                            <td colspan="9" class="text-center py-4 text-muted">No student batches found.</td>
+                            <td colspan="10" class="text-center py-4 text-muted">No student batches found.</td>
                         </tr>
                     <?php else: ?>
                         <?php foreach ($batches as $idx => $b): ?>
@@ -172,25 +218,38 @@ $batches = $batchService->getBatches($selectedProgram > 0 ? $selectedProgram : n
                                     <span class="fw-bold text-primary"><?= htmlspecialchars($b['batch_name']); ?></span>
                                 </td>
                                 <td>
-                                    <span class="badge bg-light text-dark border"><?= htmlspecialchars($b['prog_shortname']); ?></span>
+                                    <span class="badge bg-light text-dark border"><?= htmlspecialchars($b['prog_shortname'] ?? ''); ?></span>
                                 </td>
                                 <td>
-                                    <span class="badge bg-info text-dark"><?= htmlspecialchars($b['regulation']); ?></span>
+                                    <span class="fw-semibold text-dark"><?= htmlspecialchars($b['spec_shortname'] ?? 'Unassigned'); ?></span>
                                 </td>
-                                <td><?= (int)$b['admission_year']; ?></td>
-                                <td><?= (int)$b['graduation_year']; ?></td>
+                                <td>
+                                    <span class="badge bg-info text-dark"><?= htmlspecialchars($b['regulation'] ?? ''); ?></span>
+                                </td>
+                                <td>
+                                    <?php if (!empty($b['sections'])): ?>
+                                        <?php foreach ($b['sections'] as $sec): ?>
+                                            <span class="badge bg-primary-subtle text-primary border border-primary-subtle me-1">
+                                                <?= htmlspecialchars($sec === '' ? 'Regular' : $sec); ?>
+                                            </span>
+                                        <?php endforeach; ?>
+                                    <?php else: ?>
+                                        <span class="text-muted small">None</span>
+                                    <?php endif; ?>
+                                </td>
+                                <td class="small"><?= (int)$b['admission_year']; ?> - <?= (int)$b['graduation_year']; ?></td>
                                 <td>
                                     <span class="badge bg-secondary"><?= (int)$b['classes_count']; ?> classes</span>
                                 </td>
                                 <td>
                                     <?php if ($b['is_active']): ?>
-                                        <span class="badge bg-success">Active Cohort</span>
+                                        <span class="badge bg-success">Active</span>
                                     <?php else: ?>
-                                        <span class="badge bg-secondary">Graduated / Archived</span>
+                                        <span class="badge bg-secondary">Archived</span>
                                     <?php endif; ?>
                                 </td>
                                 <td class="text-end pe-3">
-                                    <a href="superadminbatchobe.php?batch_id=<?= (int)$b['id']; ?>" class="btn btn-sm btn-outline-success me-1" title="Configure Vision, Mission & PEOs">
+                                    <a href="superadminbatchobe.php?batch_id=<?= (int)$b['id']; ?>" class="btn btn-sm btn-outline-success me-1" title="Configure Vision, Mission, PEOs & POs">
                                         <i class="bi bi-diagram-3"></i> OBE Setup
                                     </a>
                                     <button class="btn btn-sm btn-outline-primary edit-batch-btn" 
@@ -198,12 +257,14 @@ $batches = $batchService->getBatches($selectedProgram > 0 ? $selectedProgram : n
                                             data-bs-target="#editBatchModal"
                                             data-id="<?= (int)$b['id']; ?>"
                                             data-prog="<?= (int)$b['program_id']; ?>"
+                                            data-spec="<?= (int)($b['spec_id'] ?? 0); ?>"
                                             data-reg="<?= (int)$b['regulation_id']; ?>"
                                             data-name="<?= htmlspecialchars($b['batch_name']); ?>"
                                             data-admin="<?= (int)$b['admission_year']; ?>"
                                             data-grad="<?= (int)$b['graduation_year']; ?>"
                                             data-active="<?= (int)$b['is_active']; ?>"
-                                            title="Edit Batch">
+                                            data-sections="<?= htmlspecialchars(json_encode($b['sections'] ?? [])); ?>"
+                                            title="Edit Batch & Sections">
                                         <i class="bi bi-pencil-square"></i>
                                     </button>
                                 </td>
@@ -228,12 +289,12 @@ $batches = $batchService->getBatches($selectedProgram > 0 ? $selectedProgram : n
             </div>
             <div class="modal-body p-4">
                 <div class="mb-3">
-                    <label class="form-label fw-semibold">Degree Program <span class="text-danger">*</span></label>
-                    <select name="program_id" class="form-select" required>
-                        <option value="">-- Select Program --</option>
-                        <?php foreach ($programs as $prog): ?>
-                            <option value="<?= (int)$prog['id']; ?>">
-                                <?= htmlspecialchars($prog['prog_shortname'] . ' - ' . $prog['prog_fullname']); ?>
+                    <label class="form-label fw-semibold">Specialization (Program) <span class="text-danger">*</span></label>
+                    <select name="spec_id" class="form-select" required>
+                        <option value="">-- Select Specialization --</option>
+                        <?php foreach ($specializations as $sp): ?>
+                            <option value="<?= (int)$sp['id']; ?>">
+                                <?= htmlspecialchars($sp['prog_shortname'] . ' - ' . $sp['spec_shortname']); ?>
                             </option>
                         <?php endforeach; ?>
                     </select>
@@ -251,8 +312,8 @@ $batches = $batchService->getBatches($selectedProgram > 0 ? $selectedProgram : n
                 </div>
                 <div class="mb-3">
                     <label class="form-label fw-semibold">Batch Name (Cohort) <span class="text-danger">*</span></label>
-                    <input type="text" name="batch_name" class="form-control" placeholder="e.g. 2025-2029" required>
-                    <div class="form-text small">Standard format: Entry Year - Exit Year (e.g. 2025-2029 for 4-year B.Tech).</div>
+                    <input type="text" name="batch_name" class="form-control" placeholder="e.g. 2026-2030" required>
+                    <div class="form-text small">Standard format: Entry Year - Exit Year (e.g. 2026-2030 for 4-year B.Tech).</div>
                 </div>
                 <div class="row g-2 mb-3">
                     <div class="col-6">
@@ -263,6 +324,28 @@ $batches = $batchService->getBatches($selectedProgram > 0 ? $selectedProgram : n
                         <label class="form-label fw-semibold">Graduation Year <span class="text-danger">*</span></label>
                         <input type="number" name="graduation_year" class="form-control" value="<?= date('Y') + 4; ?>" min="2000" max="2099" required>
                     </div>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label fw-semibold">Sections Present in Batch</label>
+                    <div class="d-flex flex-wrap gap-3 mb-2">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" name="sections[]" value="" id="createSecReg" checked>
+                            <label class="form-check-label" for="createSecReg">Regular (Default)</label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" name="sections[]" value="R" id="createSecR">
+                            <label class="form-check-label" for="createSecR">R</label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" name="sections[]" value="SS" id="createSecSS">
+                            <label class="form-check-label" for="createSecSS">SS (Self-Supporting)</label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" name="sections[]" value="SF" id="createSecSF">
+                            <label class="form-check-label" for="createSecSF">SF (Self-Financed)</label>
+                        </div>
+                    </div>
+                    <input type="text" name="extra_sections" class="form-control form-control-sm" placeholder="Other sections comma-separated (e.g. A, B)">
                 </div>
                 <div class="mb-3">
                     <div class="form-check form-switch">
@@ -287,16 +370,16 @@ $batches = $batchService->getBatches($selectedProgram > 0 ? $selectedProgram : n
             <input type="hidden" name="action" value="update_batch">
             <input type="hidden" name="batch_id" id="editBatchId">
             <div class="modal-header bg-dark text-white">
-                <h5 class="modal-title fw-bold"><i class="bi bi-pencil-square me-2"></i> Edit Student Batch</h5>
+                <h5 class="modal-title fw-bold"><i class="bi bi-pencil-square me-2"></i> Edit Student Batch & Sections</h5>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body p-4">
                 <div class="mb-3">
-                    <label class="form-label fw-semibold">Degree Program <span class="text-danger">*</span></label>
-                    <select name="program_id" id="editProgramId" class="form-select" required>
-                        <?php foreach ($programs as $prog): ?>
-                            <option value="<?= (int)$prog['id']; ?>">
-                                <?= htmlspecialchars($prog['prog_shortname'] . ' - ' . $prog['prog_fullname']); ?>
+                    <label class="form-label fw-semibold">Specialization (Program) <span class="text-danger">*</span></label>
+                    <select name="spec_id" id="editSpecId" class="form-select" required>
+                        <?php foreach ($specializations as $sp): ?>
+                            <option value="<?= (int)$sp['id']; ?>">
+                                <?= htmlspecialchars($sp['prog_shortname'] . ' - ' . $sp['spec_shortname']); ?>
                             </option>
                         <?php endforeach; ?>
                     </select>
@@ -326,6 +409,28 @@ $batches = $batchService->getBatches($selectedProgram > 0 ? $selectedProgram : n
                     </div>
                 </div>
                 <div class="mb-3">
+                    <label class="form-label fw-semibold">Sections Present in Batch</label>
+                    <div class="d-flex flex-wrap gap-3 mb-2">
+                        <div class="form-check">
+                            <input class="form-check-input edit-sec-cb" type="checkbox" name="sections[]" value="" id="editSecReg">
+                            <label class="form-check-label" for="editSecReg">Regular (Default)</label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input edit-sec-cb" type="checkbox" name="sections[]" value="R" id="editSecR">
+                            <label class="form-check-label" for="editSecR">R</label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input edit-sec-cb" type="checkbox" name="sections[]" value="SS" id="editSecSS">
+                            <label class="form-check-label" for="editSecSS">SS</label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input edit-sec-cb" type="checkbox" name="sections[]" value="SF" id="editSecSF">
+                            <label class="form-check-label" for="editSecSF">SF</label>
+                        </div>
+                    </div>
+                    <input type="text" name="extra_sections" id="editExtraSections" class="form-control form-control-sm" placeholder="Other sections comma-separated (e.g. A, B)">
+                </div>
+                <div class="mb-3">
                     <div class="form-check form-switch">
                         <input class="form-check-input" type="checkbox" name="is_active" value="1" id="editBatchActive">
                         <label class="form-check-label fw-semibold" for="editBatchActive">Active Studying Cohort</label>
@@ -340,18 +445,129 @@ $batches = $batchService->getBatches($selectedProgram > 0 ? $selectedProgram : n
     </div>
 </div>
 
+<!-- Modal: Bulk Create Program Batches -->
+<div class="modal fade" id="bulkBatchModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <form method="POST" class="modal-content border-0 shadow">
+            <input type="hidden" name="secretcode" value="<?= htmlspecialchars($_SESSION['secretcode']); ?>">
+            <input type="hidden" name="action" value="bulk_create_batches">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title fw-bold"><i class="bi bi-collection me-2"></i> Bulk Create Specialization Batches for Program</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-4">
+                <div class="row g-3 mb-3">
+                    <div class="col-md-4">
+                        <label class="form-label fw-semibold">Degree Program <span class="text-danger">*</span></label>
+                        <select name="program_id" id="bulkProgramId" class="form-select" required onchange="filterBulkSpecs()">
+                            <option value="">-- Select Program --</option>
+                            <?php foreach ($programs as $prog): ?>
+                                <option value="<?= (int)$prog['id']; ?>"><?= htmlspecialchars($prog['prog_shortname']); ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label fw-semibold">Regulation <span class="text-danger">*</span></label>
+                        <select name="regulation_id" class="form-select" required>
+                            <option value="">-- Select Regulation --</option>
+                            <?php foreach ($regulations as $reg): ?>
+                                <option value="<?= (int)$reg['id']; ?>"><?= htmlspecialchars($reg['regulation']); ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label fw-semibold">Batch Name <span class="text-danger">*</span></label>
+                        <input type="text" name="batch_name" class="form-control" placeholder="e.g. 2026-2030" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label fw-semibold">Admission Year <span class="text-danger">*</span></label>
+                        <input type="number" name="admission_year" class="form-control" value="<?= date('Y'); ?>" min="2000" max="2099" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label fw-semibold">Graduation Year <span class="text-danger">*</span></label>
+                        <input type="number" name="graduation_year" class="form-control" value="<?= date('Y') + 4; ?>" min="2000" max="2099" required>
+                    </div>
+                    <div class="col-md-4 d-flex align-items-end">
+                        <div class="form-check form-switch mb-2">
+                            <input class="form-check-input" type="checkbox" name="is_active" value="1" id="bulkBatchActive" checked>
+                            <label class="form-check-label fw-semibold" for="bulkBatchActive">Active Cohort</label>
+                        </div>
+                    </div>
+                </div>
+
+                <h6 class="fw-bold border-bottom pb-2 mb-2">Specializations &amp; Sections</h6>
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Include</th>
+                                <th>Specialization</th>
+                                <th>Sections</th>
+                                <th>Extra (e.g. A, B)</th>
+                            </tr>
+                        </thead>
+                        <tbody id="bulkSpecsBody">
+                            <?php foreach ($specializations as $sp): $sid = (int)$sp['id']; ?>
+                                <tr class="bulk-spec-row" data-prog-id="<?= (int)$sp['prog_id']; ?>">
+                                    <td>
+                                        <input type="checkbox" class="form-check-input bulk-spec-enable" name="spec_enabled[<?= $sid; ?>]" value="1" checked>
+                                    </td>
+                                    <td class="fw-semibold"><?= htmlspecialchars($sp['spec_shortname']); ?></td>
+                                    <td>
+                                        <label class="me-2 small"><input type="checkbox" name="spec_sections[<?= $sid; ?>][]" value="" checked> Reg</label>
+                                        <label class="me-2 small"><input type="checkbox" name="spec_sections[<?= $sid; ?>][]" value="R"> R</label>
+                                        <label class="me-2 small"><input type="checkbox" name="spec_sections[<?= $sid; ?>][]" value="SS"> SS</label>
+                                        <label class="small"><input type="checkbox" name="spec_sections[<?= $sid; ?>][]" value="SF"> SF</label>
+                                    </td>
+                                    <td>
+                                        <input type="text" name="spec_extra[<?= $sid; ?>]" class="form-control form-control-sm" placeholder="A, B">
+                                    </td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer bg-light border-0">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-primary fw-bold"><i class="bi bi-save me-1"></i> Create Batches</button>
+            </div>
+        </form>
+    </div>
+</div>
+
 <script>
+const standardSections = ['', 'R', 'SS', 'SF'];
 document.querySelectorAll('.edit-batch-btn').forEach(btn => {
     btn.addEventListener('click', function() {
         document.getElementById('editBatchId').value = this.dataset.id;
-        document.getElementById('editProgramId').value = this.dataset.prog;
+        document.getElementById('editSpecId').value = this.dataset.spec;
         document.getElementById('editRegulationId').value = this.dataset.reg;
         document.getElementById('editBatchName').value = this.dataset.name;
         document.getElementById('editAdmissionYear').value = this.dataset.admin;
         document.getElementById('editGraduationYear').value = this.dataset.grad;
         document.getElementById('editBatchActive').checked = (parseInt(this.dataset.active) === 1);
+
+        let secs = [];
+        try { secs = JSON.parse(this.dataset.sections || '[]'); } catch (e) { secs = []; }
+        document.querySelectorAll('.edit-sec-cb').forEach(cb => {
+            cb.checked = secs.includes(cb.value);
+        });
+        const extras = secs.filter(s => !standardSections.includes(s));
+        document.getElementById('editExtraSections').value = extras.join(', ');
     });
 });
+
+function filterBulkSpecs() {
+    const progId = document.getElementById('bulkProgramId').value;
+    document.querySelectorAll('.bulk-spec-row').forEach(row => {
+        const match = (!progId || row.dataset.progId === progId);
+        row.style.display = match ? '' : 'none';
+        const cb = row.querySelector('.bulk-spec-enable');
+        if (cb) cb.disabled = !match;
+    });
+}
+filterBulkSpecs();
 </script>
 
 <?php require_once __DIR__ . '/footer.php'; ?>

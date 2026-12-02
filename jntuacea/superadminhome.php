@@ -32,12 +32,17 @@ $batches = $batchService->getBatches();
 $deptCount = count($depts['data'] ?? []);
 $progCount = count($programs['data'] ?? []);
 $specCount = count($specs['data'] ?? []);
-$classCount = count($classes['data'] ?? []);
+$classRows = $classes['data'] ?? [];
+$classCount = count($classRows);
+$today = date('Y-m-d');
+$activeClassCount = count(array_filter($classRows, static fn($c) => (int)($c['status'] ?? 0) === 1 && (empty($c['end_date']) || $c['end_date'] >= $today)));
 $adminCount = count($admins['data'] ?? []);
 $regCount = count($regulations['data'] ?? []);
 $acadYearCount = count($acadYears['data'] ?? []);
 $moduleCount = count($modules);
+$enabledModuleCount = count(array_filter($modules, static fn($m) => (int)($m['is_enabled_globally'] ?? 0) === 1));
 $batchCount = count($batches);
+$activeBatchCount = count(array_filter($batches, static fn($b) => (int)($b['is_active'] ?? 0) === 1));
 $showUserManual = \Services\FeatureManager::isUserManualVisible('superadmin');
 ?>
 <div class="container my-4">
@@ -140,10 +145,11 @@ $showUserManual = \Services\FeatureManager::isUserManualVisible('superadmin');
                 <div class="card-body d-flex flex-column justify-content-between">
                     <div>
                         <div class="d-flex justify-content-between align-items-center mb-2">
-                            <span class="text-uppercase small opacity-75">Classes</span>
+                            <span class="text-uppercase small opacity-75">Active Classes</span>
                             <i class="bi bi-person-workspace fs-4 opacity-75"></i>
                         </div>
-                        <h3 class="fw-bold mb-0"><?= $classCount ?></h3>
+                        <h3 class="fw-bold mb-0"><?= $activeClassCount ?></h3>
+                        <small class="opacity-75"><?= $classCount ?> total (incl. past)</small>
                     </div>
                     <div class="mt-3">
                         <a href="superadminclasses.php" class="btn btn-light btn-sm w-100 fw-semibold">Manage</a>
@@ -164,8 +170,8 @@ $showUserManual = \Services\FeatureManager::isUserManualVisible('superadmin');
                     <div class="d-flex justify-content-between align-items-center mb-3">
                         <div>
                             <span class="text-muted text-uppercase small fw-bold">Student Batches</span>
-                            <h3 class="fw-bold text-primary mb-0"><?= $batchCount ?> Cohorts</h3>
-                            <small class="text-muted">Permanent admission-to-graduation cohorts</small>
+                            <h3 class="fw-bold text-primary mb-0"><?= $activeBatchCount ?> Active Cohorts</h3>
+                            <small class="text-muted"><?= $batchCount ?> total specialization batches</small>
                         </div>
                         <div class="bg-primary bg-opacity-10 p-3 rounded-circle text-primary">
                             <i class="bi bi-people-fill fs-2"></i>
@@ -267,8 +273,8 @@ $showUserManual = \Services\FeatureManager::isUserManualVisible('superadmin');
                             <span class="text-muted text-uppercase small">Feature Toggles</span>
                             <i class="bi bi-toggles fs-4 text-primary"></i>
                         </div>
-                        <h3 class="fw-bold text-dark mb-0"><?= $moduleCount ?></h3>
-                        <small class="text-muted">Active Modules</small>
+                        <h3 class="fw-bold text-dark mb-0"><?= $enabledModuleCount ?> / <?= $moduleCount ?></h3>
+                        <small class="text-muted">Enabled / Total Modules</small>
                     </div>
                     <div class="mt-3">
                         <a href="superadminfeatures.php" class="btn btn-outline-primary btn-sm w-100">Configure Modules</a>

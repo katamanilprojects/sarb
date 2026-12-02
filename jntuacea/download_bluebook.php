@@ -79,6 +79,9 @@ try {
     header('Pragma: public');
 
     readfile($filepath);
+    if (file_exists($filepath)) {
+        unlink($filepath);
+    }
     exit();
 
 } catch (Exception $e) {
