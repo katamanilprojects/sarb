@@ -42,7 +42,7 @@ final class CiaService
         $stmt=$this->db->prepare('SELECT stu_id,sub_id FROM student_sub WHERE sub_id IN ('.$placeholders.')');$stmt->bind_param($types,...$ids);$stmt->execute();$mapped=[];
         foreach($stmt->get_result() as $row){$mapped[(int)$row['sub_id']][(int)$row['stu_id']]=true;}
         $evidence=[];
-        foreach(['UG_THEORY'=>'internal_assessment_marks','UG_LAB'=>'uglab_internal_assessment_marks','UG_SEC'=>'uglab_internal_assessment_marks','UG_PROJECT'=>'ugproject_internal_assessment_marks','PG_THEORY'=>'pg_internal_assessment_marks'] as $kind=>$table){
+        foreach(['UG_THEORY'=>'internal_assessment_marks','UG_LAB'=>'uglab_internal_assessment_marks','UG_PROJECT'=>'ugproject_internal_assessment_marks','PG_THEORY'=>'pg_internal_assessment_marks'] as $kind=>$table){
             $sql='SELECT m.* FROM '.$table.' m JOIN students st ON st.id=m.student_id WHERE m.subject_id IN ('.$placeholders.') AND st.class_id=?';$args=[...$ids,$class];$queryTypes=$types.'i';
             if($student!==null){$sql.=' AND m.student_id=?';$args[]=$student;$queryTypes.='i';}
             $stmt=$this->db->prepare($sql);$stmt->bind_param($queryTypes,...$args);$stmt->execute();
