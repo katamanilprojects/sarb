@@ -148,7 +148,7 @@ class Faculty extends User
 				FROM class_timings ct
 				LEFT JOIN attendance a ON ct.id = a.hour AND a.sub_id = ? AND a.date = ?
 				WHERE ct.timing_id = ? AND a.hour IS NULL
-				ORDER BY ct.id ASC
+				ORDER BY ct.start_time ASC, ct.id ASC
 			");
 			if (!$stmt) {
 				throw new Exception("Failed to prepare unmarked hours query: " . $this->conn->error);
@@ -477,7 +477,7 @@ class Faculty extends User
 				$dateFilter = "AND a.date BETWEEN ? AND ?";
 			}
 			$hours = array();
-			if ($stmt = $this->conn->prepare("SELECT DISTINCT date, ct.id, ct.hour FROM attendance a LEFT JOIN class_timings ct ON a.hour=ct.id WHERE sub_id = ? " . $dateFilter . " ORDER BY date, ct.id")) {
+			if ($stmt = $this->conn->prepare("SELECT DISTINCT date, ct.id, ct.hour FROM attendance a LEFT JOIN class_timings ct ON a.hour=ct.id WHERE sub_id = ? " . $dateFilter . " ORDER BY date, ct.start_time ASC, ct.id ASC")) {
 				if ($start_date !== null) { $stmt->bind_param("iss", $sub_id, $start_date, $end_date); }
                 else { $stmt->bind_param("i", $sub_id); }
 

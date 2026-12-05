@@ -87,7 +87,7 @@ class Timetable extends User
                      LEFT JOIN classes c ON t.class_id = c.id
                      LEFT JOIN class_timings ct ON ct.id = t.Hour
                      WHERE t.class_id = ?
-                     ORDER BY FIELD(t.weekday, 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'), t.Hour"
+                     ORDER BY FIELD(t.weekday, 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'), ct.start_time ASC, t.Hour"
                 );
 
                 if ($stmt) {
@@ -986,7 +986,7 @@ class Timetable extends User
                 LEFT JOIN classes c ON t.class_id = c.id
                 LEFT JOIN class_timings ct ON t.Hour = ct.id
                 WHERE fs.faculty_id = ? AND c.end_date >= CURDATE()
-                ORDER BY FIELD(t.weekday, 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'), t.Hour, c.classname
+                ORDER BY FIELD(t.weekday, 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'), ct.start_time ASC, t.Hour, c.classname
             ");
 
                 if ($stmt) {
@@ -1195,7 +1195,7 @@ class Timetable extends User
                 LEFT JOIN classes c ON t.class_id = c.id
                 LEFT JOIN class_timings ct ON t.Hour = ct.id
                 WHERE fs.faculty_id = ? AND c.end_date >= CURDATE()
-                ORDER BY FIELD(t.weekday, 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'), t.Hour
+                ORDER BY FIELD(t.weekday, 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'), ct.start_time ASC, t.Hour
             ");
 
                 if ($stmt) {

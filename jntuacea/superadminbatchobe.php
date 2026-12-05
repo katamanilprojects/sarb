@@ -61,7 +61,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             $vision = $_POST['vision_statement'] ?? '';
             $missions = $_POST['missions'] ?? [];
             $effectiveYear = (int)($_POST['effective_from_year'] ?? 2020);
-            $res = $batchService->saveMasterVisionMission($selectedDeptId, $vision, $missions, $userId, $effectiveYear);
+            $res = $batchService->saveMasterVisionMission($selectedDeptId, $vision, $missions, $userId, $effectiveYear, $selectedBatchId > 0 ? $selectedBatchId : null);
             if ($res['status'] === 1) {
                 $succMsg = $res['msg'];
             } else {
@@ -128,7 +128,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             $activeTab = 'peos';
         } elseif ($action === 'save_peo_mission_matrix') {
             $matrix = $_POST['matrix'] ?? [];
-            $res = $batchService->savePeoMissionMatrix($selectedDeptId, $matrix, $userId);
+            $res = $batchService->savePeoMissionMatrix($selectedDeptId, $matrix, $userId, $selectedBatchId > 0 ? $selectedBatchId : null);
             if ($res['status'] === 1) {
                 $succMsg = $res['msg'];
             } else {
@@ -772,18 +772,34 @@ if ($selectedBatchId > 0) {
                     <div class="card-body p-0">
                         <div class="table-responsive">
                             <table class="table table-bordered table-hover text-center align-middle mb-0" style="font-size: 0.85rem;">
+                                <?php
+                                $artPosCols = [];
+                                $artPsoCols = [];
+                                foreach (($artData['pos'] ?? []) as $poCode => $poMeta) {
+                                    if (($poMeta['type'] ?? 'PO') === 'PSO') {
+                                        $artPsoCols[] = $poCode;
+                                    } else {
+                                        $artPosCols[] = $poCode;
+                                    }
+                                }
+                                if (empty($artPosCols) && empty($artPsoCols)) {
+                                    for ($p = 1; $p <= 12; $p++) { $artPosCols[] = "PO$p"; }
+                                    for ($ps = 1; $ps <= 3; $ps++) { $artPsoCols[] = "PSO$ps"; }
+                                }
+                                $totalArtCols = 4 + count($artPosCols) + count($artPsoCols);
+                                ?>
                                 <thead class="table-light">
                                     <tr>
                                         <th style="min-width: 50px;">Index</th>
                                         <th style="min-width: 90px;">Course Code</th>
                                         <th class="text-start" style="min-width: 200px;">Course Title</th>
                                         <th style="min-width: 60px;">Sem</th>
-                                        <?php for ($p = 1; $p <= 12; $p++): ?>
-                                            <th style="min-width: 45px;">PO<?= $p; ?></th>
-                                        <?php endfor; ?>
-                                        <?php for ($ps = 1; $ps <= 3; $ps++): ?>
-                                            <th style="min-width: 45px;" class="table-info">PSO<?= $ps; ?></th>
-                                        <?php endfor; ?>
+                                        <?php foreach ($artPosCols as $poCode): ?>
+                                            <th style="min-width: 45px;"><?= htmlspecialchars($poCode); ?></th>
+                                        <?php endforeach; ?>
+                                        <?php foreach ($artPsoCols as $psoCode): ?>
+                                            <th style="min-width: 45px;" class="table-info"><?= htmlspecialchars($psoCode); ?></th>
+                                        <?php endforeach; ?>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -794,37 +810,37 @@ if ($selectedBatchId > 0) {
                                                 <td><code><?= htmlspecialchars($row['subcode']); ?></code></td>
                                                 <td class="text-start"><?= htmlspecialchars($row['course_name']); ?></td>
                                                 <td><?= htmlspecialchars($row['yearsem'] ?? '—'); ?></td>
-                                                <?php for ($p = 1; $p <= 12; $p++): 
-                                                    $val = $row['mappings']["PO$p"] ?? null;
+                                                <?php foreach ($artPosCols as $poCode):
+                                                    $val = $row['mappings'][$poCode] ?? null;
                                                 ?>
                                                     <td><?= ($val !== null && $val > 0) ? htmlspecialchars(number_format((float)$val, 1)) : '<span class="text-muted">-</span>'; ?></td>
-                                                <?php endfor; ?>
-                                                <?php for ($ps = 1; $ps <= 3; $ps++): 
-                                                    $val = $row['mappings']["PSO$ps"] ?? null;
+                                                <?php endforeach; ?>
+                                                <?php foreach ($artPsoCols as $psoCode):
+                                                    $val = $row['mappings'][$psoCode] ?? null;
                                                 ?>
                                                     <td class="table-info"><?= ($val !== null && $val > 0) ? htmlspecialchars(number_format((float)$val, 1)) : '<span class="text-muted">-</span>'; ?></td>
-                                                <?php endfor; ?>
+                                                <?php endforeach; ?>
                                             </tr>
                                         <?php endforeach; ?>
                                     <?php else: ?>
                                         <tr>
-                                            <td colspan="19" class="text-center text-muted py-4">No mapped courses available for this cohort/department.</td>
+                                            <td colspan="<?= $totalArtCols; ?>" class="text-center text-muted py-4">No mapped courses available for this cohort/department.</td>
                                         </tr>
                                     <?php endif; ?>
                                 </tbody>
                                 <tfoot class="table-light fw-bold">
                                     <tr>
                                         <td colspan="4" class="text-end">Program Articulation Average</td>
-                                        <?php for ($p = 1; $p <= 12; $p++): 
-                                            $avg = $t3_2['averages']["PO$p"] ?? null;
+                                        <?php foreach ($artPosCols as $poCode):
+                                            $avg = $t3_2['averages'][$poCode] ?? null;
                                         ?>
                                             <td class="text-primary"><?= ($avg !== null && $avg > 0) ? htmlspecialchars(number_format((float)$avg, 2)) : '-'; ?></td>
-                                        <?php endfor; ?>
-                                        <?php for ($ps = 1; $ps <= 3; $ps++): 
-                                            $avg = $t3_2['averages']["PSO$ps"] ?? null;
+                                        <?php endforeach; ?>
+                                        <?php foreach ($artPsoCols as $psoCode):
+                                            $avg = $t3_2['averages'][$psoCode] ?? null;
                                         ?>
                                             <td class="table-info text-primary"><?= ($avg !== null && $avg > 0) ? htmlspecialchars(number_format((float)$avg, 2)) : '-'; ?></td>
-                                        <?php endfor; ?>
+                                        <?php endforeach; ?>
                                     </tr>
                                 </tfoot>
                             </table>

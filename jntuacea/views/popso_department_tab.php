@@ -97,18 +97,34 @@
                     </p>
                     <div class="table-responsive">
                         <table class="table table-bordered table-sm table-hover text-center align-middle" style="font-size: 0.85rem;">
+                            <?php
+                            $deptPoCols = [];
+                            $deptPsoCols = [];
+                            foreach ($posList as $poCode => $poMeta) {
+                                if (($poMeta['type'] ?? 'PO') === 'PSO') {
+                                    $deptPsoCols[] = $poCode;
+                                } else {
+                                    $deptPoCols[] = $poCode;
+                                }
+                            }
+                            if (empty($deptPoCols) && empty($deptPsoCols)) {
+                                for ($p = 1; $p <= 12; $p++) { $deptPoCols[] = "PO$p"; }
+                                for ($ps = 1; $ps <= 3; $ps++) { $deptPsoCols[] = "PSO$ps"; }
+                            }
+                            $deptTotalCols = 4 + count($deptPoCols) + count($deptPsoCols);
+                            ?>
                             <thead class="table-light">
                                 <tr>
                                     <th style="min-width: 60px;">Course</th>
                                     <th style="min-width: 90px;">Code</th>
                                     <th class="text-start" style="min-width: 220px;">Course Title</th>
                                     <th style="min-width: 60px;">Sem</th>
-                                    <?php for ($p = 1; $p <= 12; $p++): ?>
-                                        <th style="min-width: 45px;">PO<?= $p; ?></th>
-                                    <?php endfor; ?>
-                                    <?php for ($ps = 1; $ps <= 3; $ps++): ?>
-                                        <th style="min-width: 45px;" class="table-info">PSO<?= $ps; ?></th>
-                                    <?php endfor; ?>
+                                    <?php foreach ($deptPoCols as $poCode): ?>
+                                        <th style="min-width: 45px;"><?= htmlspecialchars($poCode); ?></th>
+                                    <?php endforeach; ?>
+                                    <?php foreach ($deptPsoCols as $psoCode): ?>
+                                        <th style="min-width: 45px;" class="table-info"><?= htmlspecialchars($psoCode); ?></th>
+                                    <?php endforeach; ?>
                                 </tr>
                             </thead>
                             <tbody>
@@ -119,37 +135,37 @@
                                             <td><code><?= htmlspecialchars($cRow['subcode']); ?></code></td>
                                             <td class="text-start"><?= htmlspecialchars($cRow['course_name']); ?></td>
                                             <td><?= htmlspecialchars($cRow['yearsem'] ?? '—'); ?></td>
-                                            <?php for ($p = 1; $p <= 12; $p++): 
-                                                $val = $cRow['mappings']["PO$p"] ?? null;
+                                            <?php foreach ($deptPoCols as $poCode):
+                                                $val = $cRow['mappings'][$poCode] ?? null;
                                             ?>
                                                 <td><?= ($val !== null && $val > 0) ? htmlspecialchars(number_format((float)$val, 1)) : '<span class="text-muted">-</span>'; ?></td>
-                                            <?php endfor; ?>
-                                            <?php for ($ps = 1; $ps <= 3; $ps++): 
-                                                $val = $cRow['mappings']["PSO$ps"] ?? null;
+                                            <?php endforeach; ?>
+                                            <?php foreach ($deptPsoCols as $psoCode):
+                                                $val = $cRow['mappings'][$psoCode] ?? null;
                                             ?>
                                                 <td class="table-info"><?= ($val !== null && $val > 0) ? htmlspecialchars(number_format((float)$val, 1)) : '<span class="text-muted">-</span>'; ?></td>
-                                            <?php endfor; ?>
+                                            <?php endforeach; ?>
                                         </tr>
                                     <?php endforeach; ?>
                                 <?php else: ?>
                                     <tr>
-                                        <td colspan="20" class="text-center text-muted py-3">No curriculum subjects or CO mappings available for this selection.</td>
+                                        <td colspan="<?= $deptTotalCols; ?>" class="text-center text-muted py-3">No curriculum subjects or CO mappings available for this selection.</td>
                                     </tr>
                                 <?php endif; ?>
                             </tbody>
                             <tfoot class="table-secondary fw-bold">
                                 <tr>
                                     <td colspan="4" class="text-end">Program Articulation Average</td>
-                                    <?php for ($p = 1; $p <= 12; $p++): 
-                                        $avg = $t3_2['averages']["PO$p"] ?? null;
+                                    <?php foreach ($deptPoCols as $poCode):
+                                        $avg = $t3_2['averages'][$poCode] ?? null;
                                     ?>
                                         <td><?= ($avg !== null && $avg > 0) ? htmlspecialchars(number_format((float)$avg, 2)) : '-'; ?></td>
-                                    <?php endfor; ?>
-                                    <?php for ($ps = 1; $ps <= 3; $ps++): 
-                                        $avg = $t3_2['averages']["PSO$ps"] ?? null;
+                                    <?php endforeach; ?>
+                                    <?php foreach ($deptPsoCols as $psoCode):
+                                        $avg = $t3_2['averages'][$psoCode] ?? null;
                                     ?>
                                         <td class="table-info"><?= ($avg !== null && $avg > 0) ? htmlspecialchars(number_format((float)$avg, 2)) : '-'; ?></td>
-                                    <?php endfor; ?>
+                                    <?php endforeach; ?>
                                 </tr>
                             </tfoot>
                         </table>

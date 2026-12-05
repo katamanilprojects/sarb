@@ -192,9 +192,9 @@ class Subject extends DBCredentials {
     {
         $res = ['cos_copied' => 0, 'mappings_copied' => 0];
         try {
-            // 1. Fetch class metadata (reg_id, spec_id, acad_year)
+            // 1. Fetch class metadata (batch_id, reg_id, spec_id, acad_year)
             $classStmt = $this->conn->prepare("
-                SELECT c.reg_id, c.spec_id, c.acad_year, r.regulation, sp.dept_id
+                SELECT c.batch_id, c.reg_id, c.spec_id, c.acad_year, r.regulation, sp.dept_id
                 FROM classes c
                 LEFT JOIN regulations r ON c.reg_id = r.id
                 LEFT JOIN specialization sp ON c.spec_id = sp.id
@@ -207,6 +207,7 @@ class Subject extends DBCredentials {
 
             if (!$classMeta) return $res;
 
+            $batchId = (int)($classMeta['batch_id'] ?? 0);
             $regId = (int)$classMeta['reg_id'];
             $specId = (int)$classMeta['spec_id'];
             $deptId = (int)($classMeta['dept_id'] ?? 0);
@@ -296,16 +297,34 @@ class Subject extends DBCredentials {
             $ph = implode(',', array_fill(0, count($currCoIds), '?'));
             $types = str_repeat('i', count($currCoIds));
 
-            $mapStmt = $this->conn->prepare("
-                SELECT m.curr_co_id, m.weightage, p.code as po_code
-                FROM curriculum_co_po_mapping m
-                JOIN po_pso p ON m.po_id = p.id
-                WHERE m.curr_co_id IN ($ph)
-            ");
-            $mapStmt->bind_param($types, ...$currCoIds);
-            $mapStmt->execute();
-            $masterMappings = $mapStmt->get_result()->fetch_all(MYSQLI_ASSOC);
-            $mapStmt->close();
+            // Prefer batch-owned curriculum_co_po_mapping rows when available
+            $masterMappings = [];
+            if ($batchId > 0) {
+                $bMapStmt = $this->conn->prepare("
+                    SELECT m.curr_co_id, m.weightage, p.code as po_code
+                    FROM curriculum_co_po_mapping m
+                    JOIN po_pso p ON m.po_id = p.id
+                    WHERE m.batch_id = ? AND m.curr_co_id IN ($ph)
+                ");
+                $bParams = array_merge([$batchId], $currCoIds);
+                $bTypes = 'i' . $types;
+                $bMapStmt->bind_param($bTypes, ...$bParams);
+                $bMapStmt->execute();
+                $masterMappings = $bMapStmt->get_result()->fetch_all(MYSQLI_ASSOC);
+                $bMapStmt->close();
+            }
+            if (empty($masterMappings)) {
+                $mapStmt = $this->conn->prepare("
+                    SELECT m.curr_co_id, m.weightage, p.code as po_code
+                    FROM curriculum_co_po_mapping m
+                    JOIN po_pso p ON m.po_id = p.id
+                    WHERE m.curr_co_id IN ($ph)
+                ");
+                $mapStmt->bind_param($types, ...$currCoIds);
+                $mapStmt->execute();
+                $masterMappings = $mapStmt->get_result()->fetch_all(MYSQLI_ASSOC);
+                $mapStmt->close();
+            }
 
             if (empty($masterMappings)) return $res;
 
@@ -328,9 +347,9 @@ class Subject extends DBCredentials {
                 $w = (int)$mm['weightage'];
                 if (!in_array($w, [1, 2, 3])) continue;
 
-                // Resolve PO for this offering's class context
+                // Resolve PO for this offering's batch context
                 if (!array_key_exists($poCode, $resolvedPos)) {
-                    $resolvedPos[$poCode] = $this->resolveOfferingPoId($poCode, $regId, $specId, $regulation, $deptId, $acadYear);
+                    $resolvedPos[$poCode] = $this->resolveOfferingPoId($poCode, $regId, $specId, $regulation, $deptId, $acadYear, $batchId);
                 }
                 $targetPoId = $resolvedPos[$poCode];
 
@@ -350,12 +369,24 @@ class Subject extends DBCredentials {
     }
 
     /**
-     * Resolves canonical PO/PSO ID for an offering class
+     * Resolves canonical PO/PSO ID for an offering class (batch-owned first, legacy fallback)
      */
-    public function resolveOfferingPoId(string $poCode, int $regId, int $specId, string $regulation = '', int $deptId = 0, string $acadYear = ''): ?int
+    public function resolveOfferingPoId(string $poCode, int $regId, int $specId, string $regulation = '', int $deptId = 0, string $acadYear = '', int $batchId = 0): ?int
     {
         $poCode = trim($poCode);
         if ($poCode === '') return null;
+
+        // 0. Direct batch-owned PO/PSO lookup
+        if ($batchId > 0) {
+            $sb = $this->conn->prepare("SELECT id FROM po_pso WHERE batch_id = ? AND code = ? LIMIT 1");
+            if ($sb) {
+                $sb->bind_param("is", $batchId, $poCode);
+                $sb->execute();
+                $bid = $sb->get_result()->fetch_assoc()['id'] ?? null;
+                $sb->close();
+                if ($bid) return (int)$bid;
+            }
+        }
 
         // Auto-resolve dept_id from specialization if not provided
         if ($deptId == 0 && $specId > 0) {

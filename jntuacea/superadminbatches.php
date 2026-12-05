@@ -53,8 +53,18 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         $action = $_POST['action'] ?? '';
         $userId = (int)($_SESSION['userid'] ?? $_SESSION['user_id'] ?? 1);
 
+        $carryForward = [
+            'vision_mission'    => !empty($_POST['carry_vision_mission']),
+            'peos'              => !empty($_POST['carry_peos']),
+            'po_pso'            => !empty($_POST['carry_po_pso']),
+            'matrices'          => !empty($_POST['carry_matrices']),
+            'curriculum_matrix' => !empty($_POST['carry_curriculum_matrix']),
+        ];
+
         if ($action === 'create_batch') {
-            $res = $batchService->createBatch($_POST, $userId);
+            $payload = $_POST;
+            $payload['carry_forward'] = $carryForward;
+            $res = $batchService->createBatch($payload, $userId);
             if ($res['status'] === 1) {
                 $succMsg = $res['msg'];
             } else {
@@ -89,7 +99,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     ];
                 }
             }
-            $res = $batchService->bulkCreateBatchesForProgram($progId, $regId, $batchName, $admYear, $gradYear, $specConfigs, $userId, $isActive);
+            $res = $batchService->bulkCreateBatchesForProgram($progId, $regId, $batchName, $admYear, $gradYear, $specConfigs, $userId, $isActive, $carryForward);
             if ($res['status'] === 1) {
                 $succMsg = $res['msg'];
             } else {
@@ -353,6 +363,30 @@ $batches = $batchService->getBatches($selectedProgram > 0 ? $selectedProgram : n
                         <label class="form-check-label fw-semibold" for="createBatchActive">Active Studying Cohort</label>
                     </div>
                 </div>
+                <div class="border rounded p-3 bg-light mb-2">
+                    <div class="fw-semibold small text-primary mb-2"><i class="bi bi-arrow-repeat me-1"></i> Selective Carry-Forward from Previous Batch</div>
+                    <div class="form-text small mb-2">Tick sections to carry forward automatically; untick any section you want to enter fresh/revised.</div>
+                    <div class="form-check form-check-sm">
+                        <input class="form-check-input" type="checkbox" name="carry_vision_mission" value="1" id="cfVm" checked>
+                        <label class="form-check-label small" for="cfVm">Vision &amp; Mission</label>
+                    </div>
+                    <div class="form-check form-check-sm">
+                        <input class="form-check-input" type="checkbox" name="carry_peos" value="1" id="cfPeos" checked>
+                        <label class="form-check-label small" for="cfPeos">PEOs</label>
+                    </div>
+                    <div class="form-check form-check-sm">
+                        <input class="form-check-input" type="checkbox" name="carry_po_pso" value="1" id="cfPos" checked>
+                        <label class="form-check-label small" for="cfPos">POs &amp; PSOs</label>
+                    </div>
+                    <div class="form-check form-check-sm">
+                        <input class="form-check-input" type="checkbox" name="carry_matrices" value="1" id="cfMat" checked>
+                        <label class="form-check-label small" for="cfMat">PEO&rarr;Mission &amp; PO/PSO&rarr;PEO Matrices</label>
+                    </div>
+                    <div class="form-check form-check-sm">
+                        <input class="form-check-input" type="checkbox" name="carry_curriculum_matrix" value="1" id="cfCurrMat" checked>
+                        <label class="form-check-label small" for="cfCurrMat">Curriculum CO&rarr;PO Articulation Matrix (if same regulation)</label>
+                    </div>
+                </div>
             </div>
             <div class="modal-footer bg-light border-0">
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
@@ -492,6 +526,17 @@ $batches = $batchService->getBatches($selectedProgram > 0 ? $selectedProgram : n
                             <input class="form-check-input" type="checkbox" name="is_active" value="1" id="bulkBatchActive" checked>
                             <label class="form-check-label fw-semibold" for="bulkBatchActive">Active Cohort</label>
                         </div>
+                    </div>
+                </div>
+
+                <div class="border rounded p-3 bg-light mb-3">
+                    <div class="fw-semibold small text-primary mb-2"><i class="bi bi-arrow-repeat me-1"></i> Selective Carry-Forward from Previous Batch (Per Specialization)</div>
+                    <div class="d-flex flex-wrap gap-3">
+                        <div class="form-check"><input class="form-check-input" type="checkbox" name="carry_vision_mission" value="1" id="bcfVm" checked><label class="form-check-label small" for="bcfVm">Vision &amp; Mission</label></div>
+                        <div class="form-check"><input class="form-check-input" type="checkbox" name="carry_peos" value="1" id="bcfPeos" checked><label class="form-check-label small" for="bcfPeos">PEOs</label></div>
+                        <div class="form-check"><input class="form-check-input" type="checkbox" name="carry_po_pso" value="1" id="bcfPos" checked><label class="form-check-label small" for="bcfPos">POs &amp; PSOs</label></div>
+                        <div class="form-check"><input class="form-check-input" type="checkbox" name="carry_matrices" value="1" id="bcfMat" checked><label class="form-check-label small" for="bcfMat">PEO/PO Matrices</label></div>
+                        <div class="form-check"><input class="form-check-input" type="checkbox" name="carry_curriculum_matrix" value="1" id="bcfCurrMat" checked><label class="form-check-label small" for="bcfCurrMat">Curriculum CO&rarr;PO Matrix</label></div>
                     </div>
                 </div>
 

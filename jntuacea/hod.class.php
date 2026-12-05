@@ -510,7 +510,7 @@ class HOD extends User
         $res = array();
         $myname = $this->classname . " - getClassTimingsByClassId - ";
         try {
-            $stmt = $this->conn->prepare("SELECT ct.id, ct.hour, ct.hour_desc, ct.start_time, ct.end_time FROM class_timings ct INNER JOIN classes c ON c.timing_id = ct.timing_id WHERE c.id = ? ORDER BY ct.id");
+            $stmt = $this->conn->prepare("SELECT ct.id, ct.hour, ct.hour_desc, ct.start_time, ct.end_time FROM class_timings ct INNER JOIN classes c ON c.timing_id = ct.timing_id WHERE c.id = ? ORDER BY ct.start_time ASC, ct.id ASC");
             $stmt->bind_param("i", $class_id);
             $stmt->execute();
             $result = $stmt->get_result();

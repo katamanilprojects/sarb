@@ -283,9 +283,19 @@ class BatchOBEService extends \DBCredentials
             $batchId = $this->conn->insert_id;
             $sections = self::parseSectionsInput($data['sections'] ?? [], (string)($data['extra_sections'] ?? ''));
             $this->saveBatchSections($batchId, $sections, $userId);
+
+            $carryMsg = '';
+            if (!empty($data['carry_forward']) && is_array($data['carry_forward'])) {
+                $sourceBatchId = !empty($data['source_batch_id']) ? (int)$data['source_batch_id'] : null;
+                $cfRes = $this->carryForwardBatchOBE($batchId, $sourceBatchId, $data['carry_forward'], $userId);
+                if (!empty($cfRes['summary'])) {
+                    $carryMsg = ' ' . $cfRes['summary'];
+                }
+            }
+
             $this->logs->actLog($userId, "CREATE_BATCH", "Created student batch: $batchName (Spec ID: $specId, ID: $batchId)");
             $this->dbActivityLog($userId, "CREATE_BATCH", "Created student batch: $batchName (Spec ID: $specId, ID: $batchId)", "superadmin", "BATCH", (string)$batchId);
-            return ['status' => 1, 'batch_id' => $batchId, 'msg' => 'Student batch created successfully.'];
+            return ['status' => 1, 'batch_id' => $batchId, 'msg' => 'Student batch created successfully.' . $carryMsg];
         }
 
         return ['status' => 0, 'err' => $this->conn->error ?: 'Failed to create student batch.'];
@@ -343,7 +353,7 @@ class BatchOBEService extends \DBCredentials
      * Bulk create specialization batches + sections for a program cohort.
      * $specConfigs = [ spec_id => ['sections' => [...], 'extra_sections' => '...'] ]
      */
-    public function bulkCreateBatchesForProgram(int $programId, int $regulationId, string $batchName, int $admissionYear, int $graduationYear, array $specConfigs, int $userId, int $isActive = 1): array
+    public function bulkCreateBatchesForProgram(int $programId, int $regulationId, string $batchName, int $admissionYear, int $graduationYear, array $specConfigs, int $userId, int $isActive = 1, array $carryForward = []): array
     {
         $batchName = trim($batchName);
         if ($programId <= 0 || $regulationId <= 0 || empty($batchName) || $admissionYear <= 0 || $graduationYear <= 0) {
@@ -383,6 +393,7 @@ class BatchOBEService extends \DBCredentials
                 'is_active' => $isActive,
                 'sections' => $cfg['sections'] ?? [],
                 'extra_sections' => $cfg['extra_sections'] ?? '',
+                'carry_forward' => $carryForward,
             ], $userId);
             if ($res['status'] === 1) {
                 $created++;
@@ -394,6 +405,223 @@ class BatchOBEService extends \DBCredentials
         return ['status' => 1, 'created' => $created, 'skipped' => $skipped, 'msg' => "Created $created specialization batch(es)" . ($skipped > 0 ? " ($skipped already existed)." : '.')];
     }
 
+    /**
+     * Selectively carry forward OBE standards and articulation matrices from a prior batch
+     * (or department master fallback) onto a newly created batch.
+     */
+    public function carryForwardBatchOBE(int $newBatchId, ?int $sourceBatchId, array $options, int $userId): array
+    {
+        $batch = $this->getBatchById($newBatchId);
+        if (!$batch) {
+            return ['status' => 0, 'err' => 'Target batch not found.'];
+        }
+
+        $specId = (int)$batch['spec_id'];
+        $deptId = (int)($batch['dept_id'] ?? 0);
+        $progId = (int)$batch['program_id'];
+        $regId = (int)$batch['regulation_id'];
+        $admYear = (int)$batch['admission_year'];
+        $regLabel = (string)($batch['regulation'] ?? '');
+        $batchName = (string)($batch['batch_name'] ?? '');
+
+        if ($sourceBatchId === null || $sourceBatchId <= 0) {
+            $srcStmt = $this->conn->prepare("
+                SELECT id FROM student_batches
+                WHERE spec_id = ? AND id <> ?
+                ORDER BY admission_year DESC, id DESC
+                LIMIT 1
+            ");
+            $srcStmt->bind_param("ii", $specId, $newBatchId);
+            $srcStmt->execute();
+            $srcRow = $srcStmt->get_result()->fetch_assoc();
+            $srcStmt->close();
+            $sourceBatchId = $srcRow ? (int)$srcRow['id'] : 0;
+        }
+
+        $sourceBatch = ($sourceBatchId > 0) ? $this->getBatchById($sourceBatchId) : null;
+        $carryVm = !empty($options['vision_mission']);
+        $carryPeos = !empty($options['peos']);
+        $carryPos = !empty($options['po_pso']);
+        $carryMatrices = !empty($options['matrices']);
+        $carryCurrMatrix = !empty($options['curriculum_matrix']);
+
+        $counts = ['vm' => 0, 'peos' => 0, 'pos' => 0, 'peo_mission' => 0, 'po_peo' => 0, 'curr_map' => 0];
+        $peoIdMap = [];
+        $poIdMap = [];
+
+        // 1. Vision & Mission
+        if ($carryVm && $deptId > 0) {
+            $srcVm = ($sourceBatchId > 0)
+                ? $this->getBatchVisionMission($sourceBatchId, $deptId)
+                : $this->getMasterVisionMission($deptId, $admYear);
+            if (!empty($srcVm['vision_statement'])) {
+                $insVm = $this->conn->prepare("
+                    INSERT IGNORE INTO vision_mission (dept_id, batch_id, effective_from_year, vision_statement, mission_statements, created_by, is_active)
+                    VALUES (?, ?, ?, ?, ?, ?, 1)
+                ");
+                $vText = (string)$srcVm['vision_statement'];
+                $mJson = (string)$srcVm['mission_statements'];
+                $insVm->bind_param("iiissi", $deptId, $newBatchId, $admYear, $vText, $mJson, $userId);
+                $insVm->execute();
+                if ($insVm->affected_rows > 0) {
+                    $counts['vm'] = 1;
+                }
+                $insVm->close();
+            }
+        }
+
+        // 2. PEOs
+        if ($carryPeos && $deptId > 0) {
+            $srcPeos = ($sourceBatchId > 0)
+                ? $this->getBatchPEOs($sourceBatchId, $deptId)
+                : $this->getMasterPEOs($deptId, $progId, $admYear, $specId, null);
+            if (!empty($srcPeos)) {
+                $insPeo = $this->conn->prepare("
+                    INSERT INTO peos (dept_id, program_id, spec_id, batch_id, peo_code, peo_title, peo_description, target_score, effective_from_year, sort_order, is_active)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+                ");
+                foreach ($srcPeos as $p) {
+                    $oldPeoId = (int)$p['id'];
+                    $code = (string)$p['peo_code'];
+                    $title = $p['peo_title'] ?? null;
+                    $desc = (string)$p['peo_description'];
+                    $target = (float)$p['target_score'];
+                    $sort = (int)$p['sort_order'];
+                    $insPeo->bind_param("iiiisssdii", $deptId, $progId, $specId, $newBatchId, $code, $title, $desc, $target, $admYear, $sort);
+                    if ($insPeo->execute()) {
+                        $peoIdMap[$oldPeoId] = (int)$this->conn->insert_id;
+                        $counts['peos']++;
+                    }
+                }
+                $insPeo->close();
+            }
+        }
+
+        // 3. POs & PSOs
+        if ($carryPos && $sourceBatchId > 0) {
+            $srcPoStmt = $this->conn->prepare("
+                SELECT id, po_pso, orderid, code, description, target_score
+                FROM po_pso
+                WHERE batch_id = ?
+                ORDER BY po_pso ASC, orderid ASC, code ASC
+            ");
+            $srcPoStmt->bind_param("i", $sourceBatchId);
+            $srcPoStmt->execute();
+            $srcPos = $srcPoStmt->get_result()->fetch_all(MYSQLI_ASSOC);
+            $srcPoStmt->close();
+
+            if (!empty($srcPos)) {
+                $insPo = $this->conn->prepare("
+                    INSERT IGNORE INTO po_pso (acad_year, regulation, specid, batch_id, po_pso, orderid, code, description, reg_id, target_score, effective_from_year)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ");
+                foreach ($srcPos as $po) {
+                    $oldPoId = (int)$po['id'];
+                    $type = (string)$po['po_pso'];
+                    $ord = (int)$po['orderid'];
+                    $code = (string)$po['code'];
+                    $desc = (string)$po['description'];
+                    $target = (float)$po['target_score'];
+                    $insPo->bind_param("ssiisissidi", $batchName, $regLabel, $specId, $newBatchId, $type, $ord, $code, $desc, $regId, $target, $admYear);
+                    if ($insPo->execute() && $insPo->affected_rows > 0) {
+                        $poIdMap[$oldPoId] = (int)$this->conn->insert_id;
+                        $counts['pos']++;
+                    }
+                }
+                $insPo->close();
+            }
+        }
+
+        // 4. PEO->Mission & PO->PEO Matrices
+        if ($carryMatrices && !empty($peoIdMap)) {
+            if ($carryVm) {
+                $oldPeoIds = array_keys($peoIdMap);
+                $in = implode(',', array_fill(0, count($oldPeoIds), '?'));
+                $pmStmt = $this->conn->prepare("SELECT peo_id, mission_key, correlation_level FROM peo_mission_mapping WHERE peo_id IN ($in)");
+                $pmTypes = str_repeat('i', count($oldPeoIds));
+                $pmStmt->bind_param($pmTypes, ...$oldPeoIds);
+                $pmStmt->execute();
+                $pmRows = $pmStmt->get_result()->fetch_all(MYSQLI_ASSOC);
+                $pmStmt->close();
+
+                if (!empty($pmRows)) {
+                    $insPm = $this->conn->prepare("INSERT IGNORE INTO peo_mission_mapping (peo_id, mission_key, correlation_level) VALUES (?, ?, ?)");
+                    foreach ($pmRows as $r) {
+                        $newPeoId = $peoIdMap[(int)$r['peo_id']] ?? 0;
+                        if ($newPeoId > 0) {
+                            $mKey = (string)$r['mission_key'];
+                            $corr = (int)$r['correlation_level'];
+                            $insPm->bind_param("isi", $newPeoId, $mKey, $corr);
+                            $insPm->execute();
+                            $counts['peo_mission'] += $insPm->affected_rows;
+                        }
+                    }
+                    $insPm->close();
+                }
+            }
+
+            if ($carryPos && !empty($poIdMap)) {
+                $oldPoIds = array_keys($poIdMap);
+                $in = implode(',', array_fill(0, count($oldPoIds), '?'));
+                $ppStmt = $this->conn->prepare("SELECT po_pso_id, peo_id, correlation_level FROM po_peo_mapping WHERE po_pso_id IN ($in)");
+                $ppTypes = str_repeat('i', count($oldPoIds));
+                $ppStmt->bind_param($ppTypes, ...$oldPoIds);
+                $ppStmt->execute();
+                $ppRows = $ppStmt->get_result()->fetch_all(MYSQLI_ASSOC);
+                $ppStmt->close();
+
+                if (!empty($ppRows)) {
+                    $insPp = $this->conn->prepare("INSERT IGNORE INTO po_peo_mapping (po_pso_id, peo_id, correlation_level) VALUES (?, ?, ?)");
+                    foreach ($ppRows as $r) {
+                        $newPoId = $poIdMap[(int)$r['po_pso_id']] ?? 0;
+                        $newPeoId = $peoIdMap[(int)$r['peo_id']] ?? 0;
+                        if ($newPoId > 0 && $newPeoId > 0) {
+                            $corr = (int)$r['correlation_level'];
+                            $insPp->bind_param("iii", $newPoId, $newPeoId, $corr);
+                            $insPp->execute();
+                            $counts['po_peo'] += $insPp->affected_rows;
+                        }
+                    }
+                    $insPp->close();
+                }
+            }
+        }
+
+        // 5. Curriculum CO->PO Matrix (when POs carried forward and same regulation)
+        if ($carryCurrMatrix && $carryPos && !empty($poIdMap) && $sourceBatch && (int)$sourceBatch['regulation_id'] === $regId) {
+            $ccStmt = $this->conn->prepare("SELECT curr_co_id, po_id, weightage FROM curriculum_co_po_mapping WHERE batch_id = ?");
+            $ccStmt->bind_param("i", $sourceBatchId);
+            $ccStmt->execute();
+            $ccRows = $ccStmt->get_result()->fetch_all(MYSQLI_ASSOC);
+            $ccStmt->close();
+
+            if (!empty($ccRows)) {
+                $insCc = $this->conn->prepare("INSERT IGNORE INTO curriculum_co_po_mapping (batch_id, curr_co_id, po_id, weightage) VALUES (?, ?, ?, ?)");
+                foreach ($ccRows as $r) {
+                    $newPoId = $poIdMap[(int)$r['po_id']] ?? 0;
+                    if ($newPoId > 0) {
+                        $currCoId = (int)$r['curr_co_id'];
+                        $w = (float)$r['weightage'];
+                        $insCc->bind_param("iiid", $newBatchId, $currCoId, $newPoId, $w);
+                        $insCc->execute();
+                        $counts['curr_map'] += $insCc->affected_rows;
+                    }
+                }
+                $insCc->close();
+            }
+        }
+
+        $parts = [];
+        if ($counts['vm'] > 0) $parts[] = 'Vision/Mission';
+        if ($counts['peos'] > 0) $parts[] = $counts['peos'] . ' PEOs';
+        if ($counts['pos'] > 0) $parts[] = $counts['pos'] . ' PO/PSOs';
+        if ($counts['peo_mission'] + $counts['po_peo'] > 0) $parts[] = 'PEO/PO Matrices';
+        if ($counts['curr_map'] > 0) $parts[] = $counts['curr_map'] . ' Curriculum CO-PO links';
+        $summary = !empty($parts) ? ('Carried forward: ' . implode(', ', $parts) . '.') : '';
+
+        return ['status' => 1, 'counts' => $counts, 'summary' => $summary];
+    }
+
     // ==========================================
     // 2. Master Vision & Mission Management & Inheritance
     // ==========================================
@@ -403,7 +631,7 @@ class BatchOBEService extends \DBCredentials
      */
     public function getMasterVisionMission(?int $deptId = null, ?int $effectiveYear = null): array
     {
-        $sql = "SELECT * FROM vision_mission WHERE ";
+        $sql = "SELECT * FROM vision_mission WHERE batch_id IS NULL AND ";
         $params = [];
         $types = "";
 
@@ -456,10 +684,26 @@ class BatchOBEService extends \DBCredentials
      */
     public function getBatchVisionMission(int $batchId, ?int $deptId = null): array
     {
+        // 0. Direct batch-owned Vision & Mission snapshot
+        if ($batchId > 0) {
+            $bStmt = $this->conn->prepare("SELECT * FROM vision_mission WHERE batch_id = ? AND is_active = 1 LIMIT 1");
+            $bStmt->bind_param("i", $batchId);
+            $bStmt->execute();
+            $bRow = $bStmt->get_result()->fetch_assoc();
+            $bStmt->close();
+            if ($bRow) {
+                $missions = json_decode($bRow['mission_statements'] ?? '', true);
+                $bRow['missions_parsed'] = is_array($missions) ? $missions : [];
+                $bRow['inherited_from'] = 'batch';
+                $bRow['is_batch_owned'] = true;
+                return $bRow;
+            }
+        }
+
         $batch = $this->getBatchById($batchId);
         $admissionYear = $batch ? (int)$batch['admission_year'] : (int)date('Y');
 
-        // 1. Try Department level matching cohort entry year
+        // 1. Fallback to Department master matching cohort entry year
         if ($deptId !== null && $deptId > 0) {
             $vm = $this->getMasterVisionMission($deptId, $admissionYear);
             if (!empty($vm['vision_statement'])) {
@@ -492,14 +736,13 @@ class BatchOBEService extends \DBCredentials
     /**
      * Save Master Vision & Mission statements (stored once per Department / Institution).
      */
-    public function saveMasterVisionMission(?int $deptId, string $vision, array $missions, int $userId, int $effectiveYear = 2020): array
+    public function saveMasterVisionMission(?int $deptId, string $vision, array $missions, int $userId, int $effectiveYear = 2020, ?int $batchId = null): array
     {
         $vision = trim($vision);
         if (empty($vision)) {
             return ['status' => 0, 'err' => 'Vision statement is required.'];
         }
 
-        // Clean missions list
         $cleanMissions = [];
         $i = 1;
         foreach ($missions as $m) {
@@ -521,23 +764,56 @@ class BatchOBEService extends \DBCredentials
         if ($deptId !== null && $deptId <= 0) {
             $deptId = null;
         }
+        if ($batchId !== null && $batchId <= 0) {
+            $batchId = null;
+        }
 
-        $stmt = $this->conn->prepare("
-            INSERT INTO vision_mission (dept_id, effective_from_year, vision_statement, mission_statements, created_by, is_active)
-            VALUES (?, ?, ?, ?, ?, 1)
-            ON DUPLICATE KEY UPDATE 
-                vision_statement = VALUES(vision_statement),
-                mission_statements = VALUES(mission_statements),
-                is_active = 1,
-                updated_at = CURRENT_TIMESTAMP
-        ");
-        $stmt->bind_param("iissi", $deptId, $effectiveYear, $vision, $missionsJson, $userId);
+        if ($batchId !== null) {
+            $b = $this->getBatchById($batchId);
+            if ($b) {
+                $deptId = !empty($b['dept_id']) ? (int)$b['dept_id'] : $deptId;
+                $effectiveYear = (int)$b['admission_year'];
+            }
+            $stmt = $this->conn->prepare("
+                INSERT INTO vision_mission (dept_id, batch_id, effective_from_year, vision_statement, mission_statements, created_by, is_active)
+                VALUES (?, ?, ?, ?, ?, ?, 1)
+                ON DUPLICATE KEY UPDATE
+                    vision_statement = VALUES(vision_statement),
+                    mission_statements = VALUES(mission_statements),
+                    is_active = 1,
+                    updated_at = CURRENT_TIMESTAMP
+            ");
+            $stmt->bind_param("iiissi", $deptId, $batchId, $effectiveYear, $vision, $missionsJson, $userId);
+            $scope = "Batch $batchId";
+        } else {
+            $chkSql = ($deptId !== null)
+                ? "SELECT id FROM vision_mission WHERE dept_id = ? AND batch_id IS NULL AND effective_from_year = ? LIMIT 1"
+                : "SELECT id FROM vision_mission WHERE dept_id IS NULL AND batch_id IS NULL AND effective_from_year = ? LIMIT 1";
+            $chk = $this->conn->prepare($chkSql);
+            if ($deptId !== null) {
+                $chk->bind_param("ii", $deptId, $effectiveYear);
+            } else {
+                $chk->bind_param("i", $effectiveYear);
+            }
+            $chk->execute();
+            $existing = $chk->get_result()->fetch_assoc();
+            $chk->close();
+
+            if ($existing) {
+                $stmt = $this->conn->prepare("UPDATE vision_mission SET vision_statement = ?, mission_statements = ?, is_active = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?");
+                $eid = (int)$existing['id'];
+                $stmt->bind_param("ssi", $vision, $missionsJson, $eid);
+            } else {
+                $stmt = $this->conn->prepare("INSERT INTO vision_mission (dept_id, batch_id, effective_from_year, vision_statement, mission_statements, created_by, is_active) VALUES (?, NULL, ?, ?, ?, ?, 1)");
+                $stmt->bind_param("iissi", $deptId, $effectiveYear, $vision, $missionsJson, $userId);
+            }
+            $scope = $deptId ? "Master Department $deptId" : "Master Institutional";
+        }
 
         if ($stmt->execute()) {
-            $scope = $deptId ? "Department $deptId" : "Institutional";
-            $this->logs->actLog($userId, "SAVE_VISION_MISSION", "Saved Master $scope Vision & Mission (Effective: $effectiveYear)");
-            $this->dbActivityLog($userId, "SAVE_VISION_MISSION", "Saved Master $scope Vision & Mission (Effective: $effectiveYear)", "superadmin", "VISION_MISSION");
-            return ['status' => 1, 'msg' => "Master $scope Vision & Mission saved successfully."];
+            $this->logs->actLog($userId, "SAVE_VISION_MISSION", "Saved $scope Vision & Mission (Effective: $effectiveYear)");
+            $this->dbActivityLog($userId, "SAVE_VISION_MISSION", "Saved $scope Vision & Mission (Effective: $effectiveYear)", "superadmin", "VISION_MISSION", (string)($batchId ?? $deptId ?? 0));
+            return ['status' => 1, 'msg' => "$scope Vision & Mission saved successfully."];
         }
 
         return ['status' => 0, 'err' => $this->conn->error ?: 'Failed to save Vision & Mission.'];
@@ -924,10 +1200,12 @@ class BatchOBEService extends \DBCredentials
      * Save Master PEO-to-Mission mapping matrix.
      * $matrix = [ peo_id => [ mission_key => correlation_level (0, 1, 2, 3) ] ]
      */
-    public function savePeoMissionMatrix(int $deptId, array $matrix, int $userId): array
+    public function savePeoMissionMatrix(int $deptId, array $matrix, int $userId, ?int $batchId = null): array
     {
-        $peos = $this->getMasterPEOs($deptId);
-        $validPeoIds = array_column($peos, 'id');
+        $peos = ($batchId !== null && $batchId > 0)
+            ? $this->getBatchPEOs($batchId, $deptId)
+            : $this->getMasterPEOs($deptId);
+        $validPeoIds = array_map('intval', array_column($peos, 'id'));
 
         $stmt = $this->conn->prepare("
             INSERT INTO peo_mission_mapping (peo_id, mission_key, correlation_level)
@@ -1350,7 +1628,7 @@ class BatchOBEService extends \DBCredentials
             }
             $stmtMap->close();
 
-            // Also check curriculum_co_po_mapping
+            // Also check curriculum_co_po_mapping (scoped to batch_id when viewing a batch)
             if (!empty($currSubIds)) {
                 $inCurr2 = implode(',', array_fill(0, count($currSubIds), '?'));
                 $sqlCurrMap = "
@@ -1361,9 +1639,15 @@ class BatchOBEService extends \DBCredentials
                     JOIN curriculum_subjects cs ON cco.curr_sub_id = cs.id
                     WHERE cco.curr_sub_id IN ($inCurr2)
                 ";
-                $stmtCurrMap = $this->conn->prepare($sqlCurrMap);
+                $params2 = $currSubIds;
                 $types2 = str_repeat('i', count($currSubIds));
-                $stmtCurrMap->bind_param($types2, ...$currSubIds);
+                if ($batchId > 0) {
+                    $sqlCurrMap .= " AND (ccpm.batch_id = ? OR ccpm.batch_id IS NULL)";
+                    $params2[] = $batchId;
+                    $types2 .= "i";
+                }
+                $stmtCurrMap = $this->conn->prepare($sqlCurrMap);
+                $stmtCurrMap->bind_param($types2, ...$params2);
                 $stmtCurrMap->execute();
                 $resCurrMap = $stmtCurrMap->get_result();
                 while ($r = $resCurrMap->fetch_assoc()) {

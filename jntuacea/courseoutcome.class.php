@@ -189,7 +189,7 @@ trait CourseOutcomeTrait
                     require_once __DIR__ . '/subject.class.php';
                     $subObj = new Subject();
                     $tMetaStmt = $this->conn->prepare("
-                        SELECT c.reg_id, c.spec_id, r.regulation, c.acad_year, sp.dept_id
+                        SELECT c.batch_id, c.reg_id, c.spec_id, r.regulation, c.acad_year, sp.dept_id
                         FROM subjects s
                         JOIN classes c ON s.class_id = c.id
                         JOIN regulations r ON c.reg_id = r.id
@@ -201,6 +201,7 @@ trait CourseOutcomeTrait
                     $tMeta = $tMetaStmt->get_result()->fetch_assoc();
                     $tMetaStmt->close();
 
+                    $batchId = (int)($tMeta['batch_id'] ?? 0);
                     $regId = (int)($tMeta['reg_id'] ?? 0);
                     $specId = (int)($tMeta['spec_id'] ?? 0);
                     $regulation = trim($tMeta['regulation'] ?? '');
@@ -224,7 +225,7 @@ trait CourseOutcomeTrait
                         if (!in_array($w, [1, 2, 3])) continue;
 
                         if (!array_key_exists($poCode, $resolvedPos)) {
-                            $resolvedPos[$poCode] = $subObj->resolveOfferingPoId($poCode, $regId, $specId, $regulation, $deptId, $acadYear);
+                            $resolvedPos[$poCode] = $subObj->resolveOfferingPoId($poCode, $regId, $specId, $regulation, $deptId, $acadYear, $batchId);
                         }
                         $targetPoId = $resolvedPos[$poCode];
                         if ($targetPoId) {
@@ -329,7 +330,7 @@ trait CourseOutcomeTrait
         $regulation = null;
 
         try {
-            $query_class_details = "SELECT c.spec_id, r.regulation, c.acad_year, c.reg_id
+            $query_class_details = "SELECT c.batch_id, c.spec_id, r.regulation, c.acad_year, c.reg_id
                                     FROM subjects s
                                     JOIN classes c ON s.class_id = c.id
                                     JOIN regulations r ON c.reg_id = r.id
@@ -338,14 +339,39 @@ trait CourseOutcomeTrait
             if (!$stmt1) { throw new Exception("Prepare failed (stmt1): " . $this->conn->error); }
             $stmt1->bind_param("i", $sub_id);
             if (!$stmt1->execute()) { throw new Exception("Execute failed (stmt1): " . $stmt1->error); }
-            $stmt1->bind_result($spec_id, $regulation, $acad_year, $reg_id);
+            $batch_id = null;
+            $stmt1->bind_result($batch_id, $spec_id, $regulation, $acad_year, $reg_id);
             $details_found = $stmt1->fetch();
             $stmt1->close();
+
+            // 1. Direct batch-owned PO/PSO lookup
+            if ($details_found && !empty($batch_id)) {
+                $stmtBatch = $this->conn->prepare("
+                    SELECT `id`, `code`, `description`, `po_pso`, `target_score`
+                    FROM `po_pso`
+                    WHERE `batch_id` = ?
+                    ORDER BY `po_pso` ASC, `orderid` ASC, `id` ASC
+                ");
+                if ($stmtBatch) {
+                    $bid = (int)$batch_id;
+                    $stmtBatch->bind_param("i", $bid);
+                    if ($stmtBatch->execute()) {
+                        $batchRows = $stmtBatch->get_result()->fetch_all(MYSQLI_ASSOC);
+                        if (!empty($batchRows)) {
+                            $res['data'] = $batchRows;
+                            $res['status'] = 1;
+                            $stmtBatch->close();
+                            return $res;
+                        }
+                    }
+                    $stmtBatch->close();
+                }
+            }
 
             if ($details_found && $spec_id && $regulation) {
                 $query_pops = "SELECT `id`, `code`, `description`, `po_pso`, `target_score`
                                FROM `po_pso`
-                               WHERE `acad_year` = ? AND `specid` = ? AND `regulation` = ?
+                               WHERE `batch_id` IS NULL AND `acad_year` = ? AND `specid` = ? AND `regulation` = ?
                                ORDER BY `po_pso` ASC, `orderid` ASC, `id` ASC";
                 $stmt2 = $this->conn->prepare($query_pops);
                 if (!$stmt2) { throw new Exception("Prepare failed (stmt2): " . $this->conn->error); }
